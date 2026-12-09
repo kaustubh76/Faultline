@@ -1,0 +1,59 @@
+/** Opening a bridge: one comment on each side, cross-watching, and a record for the follow-up loop. */
+import { addComment, addWatcher } from './data/jira.js';
+
+const text = (t) => ({ type: 'text', text: t });
+const mention = (p) => ({ type: 'mention', attrs: { id: p.id, text: `@${p.name}` } });
+
+export function bridgeComment({ fault, peopleById, otherKey, due }) {
+  const a = peopleById.get(fault.a);
+  const b = peopleById.get(fault.b);
+  const bridge = fault.broker ? peopleById.get(fault.broker.id) : null;
+  const steward = fault.steward ? peopleById.get(fault.steward.id) : null;
+  const who = [];
+  for (const p of [a, b, bridge, steward]) {
+    if (p && p.kind !== 'agent' && !who.some((x) => x.id === p.id)) who.push(p);
+  }
+  const line = [text('Faultline: this work depends on '), text(otherKey), text('. ')];
+  if (fault.state === 'agent-owned') line.push(text('An agent owns one side, so a human needs to own the conversation. '));
+  else line.push(text('The owners have had no shared threads, PR reviews or meetings in the last 90 days. '));
+  if (due) line.push(text(`First due date: ${due}. `));
+  const ask = [text('Proposing a 15-minute sync between ')];
+  who.forEach((p, i) => { ask.push(mention(p)); ask.push(text(i < who.length - 2 ? ', ' : i === who.length - 2 ? ' and ' : '. ')); });
+  if (bridge) ask.push(text(`${bridge.name} has worked with both sides and can broker it. `));
+  ask.push(text('Faultline will check back in two days.'));
+  return { type: 'doc', version: 1, content: [{ type: 'paragraph', content: line }, { type: 'paragraph', content: ask }] };
+}
+
+/** Humans on the two sides: the owners, or the accountable human for agent-owned work. */
+export function bridgeParties(fault, peopleById) {
+  const human = (id) => (id && peopleById.get(id)?.kind === 'human' ? id : null);
+  const a = human(fault.a) ?? (fault.steward ? fault.steward.id : null);
+  const b = human(fault.b) ?? (fault.steward ? fault.steward.id : null);
+  return { a, b };
+}
+
+export async function openBridge(client, snapshot, fault, nowIso = new Date().toISOString()) {
+  const peopleById = new Map(snapshot.people.map((p) => [p.id, p]));
+  // Posted as the person who clicked, and they @mention the other owner, so the follow-up
+  // loop must ignore these exact comments or it would count them as contact.
+  const c1 = await addComment(client, fault.from, bridgeComment({ fault, peopleById, otherKey: fault.to, due: fault.due }));
+  const c2 = await addComment(client, fault.to, bridgeComment({ fault, peopleById, otherKey: fault.from, due: fault.due }));
+  const { a, b } = bridgeParties(fault, peopleById);
+  // Each owner watches the other side, so a slip there reaches them. Needs "Manage watchers";
+  // without it the bridge still works, the record just says watchers were not added.
+  let watchersAdded = 0;
+  for (const [key, who] of [[fault.from, b], [fault.to, a]]) {
+    if (!who) continue;
+    try { await addWatcher(client, key, who); watchersAdded++; } catch { /* soft */ }
+  }
+  const names = Object.fromEntries(snapshot.people.map((p) => [p.id, p.name]));
+  return {
+    from: fault.from, to: fault.to, a, b,
+    broker: fault.broker?.id ?? null,
+    names: { [a]: names[a], [b]: names[b], ...(fault.broker ? { [fault.broker.id]: names[fault.broker.id] } : {}) },
+    openedAt: nowIso,
+    status: 'open',
+    ownCommentIds: [c1?.id, c2?.id].filter(Boolean).map(String),
+    watchersAdded,
+  };
+}

@@ -1,0 +1,144 @@
+modules:
+  jira:issuePanel:
+    - key: faultline-issue-panel
+      resource: issue-panel
+      resolver:
+        function: resolver
+      render: native
+      title: Faultline
+      icon: resource:assets;icon.svg
+  jira:projectPage:
+    - key: faultline-project-page
+      resource: space-page
+      resolver:
+        function: resolver
+      title: Faultline
+  rovo:agent:
+    - key: faultline-broker
+      name: Faultline Broker
+      description: Finds cross-team dependencies where the people involved are not talking, explains why, and opens a bridge conversation.
+      prompt: resource:assets;agent-prompt.md
+      conversationStarters:
+        - Where are our fault lines this sprint?
+        - Who do I need to talk to before I start this work item?
+        - Open a bridge on my riskiest dependency
+      actions:
+        - find-fault-lines
+        - check-coordination
+        - who-to-talk-to
+        - open-bridge
+  action:
+    - key: find-fault-lines
+      name: Find fault lines
+      function: actions
+      actionVerb: GET
+      description: |
+        Lists cross-team dependencies in a Jira space where the assignees have little or no
+        recent communication (comments, PR reviews, meetings). Returns a congruence score,
+        each fault line with a 0-100 risk, an explanation and a suggested bridge person.
+      inputs:
+        projectKey:
+          title: Jira space key
+          type: string
+          required: false
+          description: Key of the Jira space to analyse, for example PAY. Leave empty for the current context.
+    - key: check-coordination
+      name: Check coordination
+      function: actions
+      actionVerb: GET
+      description: |
+        For one work item, returns every dependency it has, who owns the other side, whether
+        the two people actually communicate, the risk, and who can bridge them.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Jira work item key, for example PAY-142.
+    - key: who-to-talk-to
+      name: Who to talk to
+      function: actions
+      actionVerb: GET
+      description: |
+        Before changing a work item or its code, returns the people a developer or coding agent
+        should consult, ranked by dependency risk. Designed to be called by coding agents over MCP.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Jira work item key the change relates to.
+    - key: open-bridge
+      name: Open a bridge
+      function: actions
+      actionVerb: CREATE
+      description: |
+        Opens a bridge on a fault line: comments on both work items, mentions both owners and the
+        suggested bridge person, and proposes a short sync.
+      inputs:
+        fromKey:
+          title: Blocking work item
+          type: string
+          required: true
+          description: Key of the work item that blocks.
+        toKey:
+          title: Blocked work item
+          type: string
+          required: true
+          description: Key of the work item that is blocked.
+  rovo:mcp:
+    - key: faultline-mcp
+      name: Faultline
+      tools:
+        - find-fault-lines
+        - check-coordination
+        - who-to-talk-to
+  trigger:
+    - key: link-created
+      function: on-link
+      events:
+        - avi:jira:created:issuelink
+  scheduledTrigger:
+    - key: hourly-job
+      function: hourly
+      interval: hour
+  consumer:
+    - key: recompute-consumer
+      queue: faultline-recompute
+      resolver:
+        function: recompute
+        method: recompute
+  function:
+    - key: resolver
+      handler: resolvers/index.handler
+    - key: actions
+      handler: actions/index.handler
+    - key: on-link
+      handler: triggers/issuelink.run
+    - key: hourly
+      handler: triggers/jobs.hourly
+      timeoutSeconds: 600
+    - key: recompute
+      handler: triggers/jobs.recomputeResolver
+      timeoutSeconds: 900
+resources:
+  - key: issue-panel
+    path: src/frontend/issue-panel.jsx
+  - key: space-page
+    path: static/space-page
+  - key: assets
+    path: assets
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - storage:app
+    - read:graph:issue:jira
+    - read:graph:user:atlassian
+    - read:graph:team:atlassian
+    - read:graph:issue-comment:jira
+app:
+  runtime:
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000

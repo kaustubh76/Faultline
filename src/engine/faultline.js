@@ -1,0 +1,310 @@
+/**
+ * Faultline scoring engine.
+ *
+ * Implements socio-technical congruence (Cataldo, Herbsleb et al.) on top of
+ * Teamwork Graph data:
+ *
+ *   coordination requirements  CR = TA x TD x TA^T
+ *     (who NEEDS to talk, derived from work-item dependencies and assignees)
+ *   actual coordination        CA
+ *     (who DOES talk: comments, mentions, PR reviews, meetings, shared pages)
+ *   congruence                 = weighted share of requirements that CA covers
+ *
+ * Pure functions, no I/O. Runs unchanged in Forge functions and in the browser.
+ */
+
+export const CHANNEL_WEIGHTS = {
+  meeting: 3,      // calendar event / Loom meeting together
+  pr_review: 3,    // reviewed each other's pull requests
+  comment: 2,      // commented in the same Jira thread
+  mention: 2,      // @mentioned each other
+  page_coedit: 1.5, // contributed to the same Confluence page
+  chat: 1,
+};
+
+export const LINK_WEIGHTS = { blocks: 1.0, depends: 0.9, relates: 0.4 };
+
+export const DEFAULTS = {
+  now: null,            // ISO string; defaults to Date.now()
+  windowDays: 90,       // ignore interactions older than this
+  halfLifeDays: 30,     // recency decay for tie strength
+  directThreshold: 2.0, // tie strength that counts as "they talk"
+};
+
+const DAY = 86400000;
+
+/** Canonical key for an unordered pair. */
+export const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+
+/**
+ * Tie strength between people from timestamped interactions,
+ * recency-weighted with an exponential half-life.
+ * Returns Map<pairKey, {strength, counts:{channel:n}}>.
+ */
+export function buildTies(interactions, opts = {}) {
+  const o = { ...DEFAULTS, ...opts };
+  const now = o.now ? Date.parse(o.now) : Date.now();
+  const ties = new Map();
+  for (const it of interactions) {
+    if (!it.a || !it.b || it.a === it.b) continue;
+    const age = (now - Date.parse(it.at)) / DAY;
+    if (!(age >= 0) || age > o.windowDays) continue;
+    // it.w scales an interaction, e.g. a busy thread counts less per pair (see jira.js).
+    const w = (CHANNEL_WEIGHTS[it.channel] ?? 1) * (it.w ?? 1) * Math.pow(0.5, age / o.halfLifeDays);
+    const k = pairKey(it.a, it.b);
+    const t = ties.get(k) ?? { strength: 0, counts: {} };
+    t.strength += w;
+    t.counts[it.channel] = (t.counts[it.channel] ?? 0) + 1;
+    ties.set(k, t);
+  }
+  return ties;
+}
+
+const tieOf = (ties, a, b) => (a && b ? ties.get(pairKey(a, b))?.strength ?? 0 : 0);
+
+/** Urgency multiplier from a due date: 1.0 far away, up to 2.0 when due now or overdue. */
+export function urgency(dueDate, nowMs) {
+  if (!dueDate) return 1;
+  const days = (Date.parse(dueDate) - nowMs) / DAY;
+  if (days <= 0) return 2;
+  if (days >= 60) return 1;
+  return 1 + (60 - days) / 60;
+}
+
+const PRIORITY = { Highest: 1.5, High: 1.25, Medium: 1, Low: 0.8, Lowest: 0.6 };
+
+/**
+ * Best broker between a and b: the person c maximising min(tie(a,c), tie(c,b))
+ * (the strongest two-hop path). Agents cannot broker.
+ */
+export function findBroker(people, ties, a, b, exclude = []) {
+  let best = null;
+  for (const p of people) {
+    if (p.id === a || p.id === b || p.kind === 'agent' || exclude.includes(p.id)) continue;
+    const left = tieOf(ties, a, p.id);
+    const right = tieOf(ties, p.id, b);
+    const score = Math.min(left, right);
+    if (score > 0 && (!best || score > best.score)) best = { id: p.id, score, left, right };
+  }
+  return best;
+}
+
+/**
+ * Team-level broker for when an assignee is missing or an agent:
+ * the human with the strongest ties into BOTH teams.
+ */
+function findTeamBroker(people, ties, teamA, teamB, exclude = []) {
+  const members = (t) => people.filter((p) => p.kind !== 'agent' && p.teams.includes(t));
+  const intoTeam = (pid, t) => members(t).reduce((s, m) => s + (m.id === pid ? 0 : tieOf(ties, pid, m.id)), 0);
+  let best = null;
+  for (const p of people) {
+    if (p.kind === 'agent' || exclude.includes(p.id)) continue;
+    const l = p.teams.includes(teamA) ? 99 : intoTeam(p.id, teamA);
+    const r = p.teams.includes(teamB) ? 99 : intoTeam(p.id, teamB);
+    const score = Math.min(l, r);
+    if (score > 0 && (!best || score > best.score)) best = { id: p.id, score: Math.min(score, 99) };
+  }
+  return best;
+}
+
+/**
+ * Accountable human for agent-owned work: the agent's human teammate with the
+ * strongest tie to the person on the other side of the dependency.
+ */
+export function findSteward(people, ties, team, otherHuman) {
+  let best = null;
+  for (const p of people) {
+    if (p.kind === 'agent' || !p.teams.includes(team)) continue;
+    const score = otherHuman ? tieOf(ties, p.id, otherHuman) : 0;
+    if (!best || score > best.score) best = { id: p.id, score };
+  }
+  return best;
+}
+
+/**
+ * Analyse an org snapshot.
+ * @param {{people, teams, workItems, links, interactions}} snap
+ * @returns {{congruence, requirements, faultLines, teamMatrix, ties}}
+ */
+export function analyse(snap, opts = {}) {
+  const o = { ...DEFAULTS, ...opts };
+  const nowMs = o.now ? Date.parse(o.now) : Date.now();
+  const people = snap.people;
+  const personById = new Map(people.map((p) => [p.id, p]));
+  const itemByKey = new Map(snap.workItems.map((w) => [w.key, w]));
+  const ties = buildTies(snap.interactions, o);
+
+  const requirements = [];
+  for (const link of snap.links) {
+    const from = itemByKey.get(link.from);
+    const to = itemByKey.get(link.to);
+    if (!from || !to) continue;
+    if (from.status === 'Done' && to.status === 'Done') continue;
+
+    const a = from.assignee ?? null;
+    const b = to.assignee ?? null;
+    const pa = a ? personById.get(a) : null;
+    const pb = b ? personById.get(b) : null;
+    const crossTeam = from.team !== to.team;
+    const due = [from.dueDate, to.dueDate].filter(Boolean).sort()[0] ?? null;
+    const weight =
+      (LINK_WEIGHTS[link.type] ?? 0.5) *
+      urgency(due, nowMs) *
+      Math.max(PRIORITY[from.priority] ?? 1, PRIORITY[to.priority] ?? 1) *
+      (crossTeam ? 1 : 0.5);
+
+    const agentOwned = pa?.kind === 'agent' || pb?.kind === 'agent';
+    const unowned = !pa || !pb;
+    const direct = agentOwned || unowned || a === b ? 0 : tieOf(ties, a, b);
+    let coverage;
+    let state;
+    let broker = null;
+    if (a && a === b) {
+      coverage = 1; state = 'same-person';
+    } else if (agentOwned) {
+      coverage = 0; state = 'agent-owned';
+    } else if (unowned) {
+      coverage = 0; state = 'unowned';
+    } else if (direct >= o.directThreshold) {
+      coverage = 1; state = 'direct';
+    } else {
+      broker = findBroker(people, ties, a, b);
+      if (broker && broker.score >= o.directThreshold) {
+        coverage = 0.5; state = 'via-broker';
+      } else {
+        coverage = Math.min(direct / o.directThreshold, 0.25); state = 'gap';
+      }
+    }
+    let steward = null;
+    if (state === 'agent-owned') {
+      // Who is the accountable human on the agent's side? The teammate of the
+      // agent with the strongest tie to the human on the other side.
+      const agentSide = pa?.kind === 'agent' ? from : to;
+      const otherHuman = pa?.kind === 'agent' ? (pb?.kind === 'human' ? b : null) : (pa?.kind === 'human' ? a : null);
+      steward = findSteward(people, ties, agentSide.team, otherHuman);
+    } else if (!broker && state !== 'direct' && state !== 'same-person') {
+      const human = (x) => (x && x.kind !== 'agent' ? x.id : null);
+      const ha = human(pa);
+      const hb = human(pb);
+      broker = ha && hb ? findBroker(people, ties, ha, hb) : null;
+      if (!broker) broker = findTeamBroker(people, ties, from.team, to.team, [a, b]);
+    }
+
+    const counts = a && b ? ties.get(pairKey(a, b))?.counts ?? {} : {};
+    requirements.push({
+      link, from: from.key, to: to.key, fromTeam: from.team, toTeam: to.team,
+      a, b, crossTeam, due, weight, direct, coverage, state, broker, steward, counts,
+      risk: Math.round(100 * Math.min(1, (weight * (1 - coverage)) / 2.5)),
+    });
+  }
+
+  const total = requirements.reduce((s, r) => s + r.weight, 0);
+  const met = requirements.reduce((s, r) => s + r.weight * r.coverage, 0);
+  const congruence = total ? met / total : 1;
+
+  const faultLines = requirements
+    .filter((r) => r.coverage < 1)
+    .sort((x, y) => y.risk - x.risk || y.weight - x.weight)
+    .map((r) => ({ ...r, explanation: explain(r, personById, snap.teams) }));
+
+  return { congruence, requirements, faultLines, teamMatrix: teamMatrix(snap, ties, requirements), ties };
+}
+
+/** Required coordination vs actual tie strength for every team pair. */
+export function teamMatrix(snap, ties, requirements) {
+  const out = new Map();
+  const ensure = (x, y) => {
+    const k = pairKey(x, y);
+    if (!out.has(k)) out.set(k, { teams: [x, y].sort(), required: 0, actual: 0, links: 0 });
+    return out.get(k);
+  };
+  for (const r of requirements) {
+    if (!r.crossTeam) continue;
+    const cell = ensure(r.fromTeam, r.toTeam);
+    cell.required += r.weight;
+    cell.met = (cell.met ?? 0) + r.weight * r.coverage;
+    cell.links += 1;
+  }
+  const teamsOf = new Map(snap.people.map((p) => [p.id, p.teams]));
+  for (const [k, t] of ties) {
+    const [a, b] = k.split('|');
+    for (const ta of teamsOf.get(a) ?? []) {
+      for (const tb of teamsOf.get(b) ?? []) {
+        if (ta === tb) continue;
+        ensure(ta, tb).actual += t.strength;
+      }
+    }
+  }
+  return [...out.values()].map((c) => {
+    const coverage = c.required > 0 ? (c.met ?? 0) / c.required : null;
+    return {
+      ...c,
+      coverage,
+      // fault = work needs this pair to coordinate and it mostly isn't happening;
+      // chatter = they talk but no dependency needs it (fine, but not a safety net).
+      gap: coverage === null ? 'chatter' : coverage < 0.75 ? 'fault' : 'healthy',
+    };
+  });
+}
+
+const plural = (n = 0, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function name(personById, id) {
+  return personById.get(id)?.name ?? 'Unassigned';
+}
+
+function explain(r, personById, teams) {
+  const team = (t) => teams.find((x) => x.id === t)?.name ?? t;
+  const parts = [];
+  const days = DEFAULTS.windowDays;
+  if (r.state === 'agent-owned') {
+    parts.push(`An agent owns one side of this dependency, so no one is having the hallway conversation.`);
+  } else if (r.state === 'unowned') {
+    parts.push(`One side of this dependency has no assignee.`);
+  } else {
+    const c = r.counts;
+    const extra = [
+      c.mention ? `${c.mention} mention${c.mention > 1 ? 's' : ''}` : null,
+      c.page_coedit ? `${c.page_coedit} shared page${c.page_coedit > 1 ? 's' : ''}` : null,
+    ].filter(Boolean);
+    parts.push(
+      `${name(personById, r.a)} and ${name(personById, r.b)}: ` +
+        `${plural(c.comment, 'shared comment thread')}, ${plural(c.pr_review, 'PR review')}, ` +
+        `${plural(c.meeting, 'meeting')}` + (extra.length ? `, ${extra.join(', ')}` : '') + ` in ${days} days.`
+    );
+  }
+  if (r.crossTeam) parts.push(`Crosses ${team(r.fromTeam)} and ${team(r.toTeam)}.`);
+  if (r.steward) parts.push(`Accountable human to loop in: ${name(personById, r.steward.id)}.`);
+  if (r.broker) parts.push(`Best bridge: ${name(personById, r.broker.id)}.`);
+  return parts.join(' ');
+}
+
+/** What-if: the congruence if a broker introduction turns a gap into a direct tie. */
+export function simulateBridge(snap, req, opts = {}) {
+  const now = opts.now ?? new Date().toISOString();
+  const extra = [];
+  if (req.a && req.b && req.state !== 'agent-owned') {
+    extra.push({ a: req.a, b: req.b, channel: 'meeting', at: now }, { a: req.a, b: req.b, channel: 'comment', at: now });
+  }
+  return analyse({ ...snap, interactions: [...snap.interactions, ...extra] }, { ...opts, now });
+}
+
+/** For coding agents via MCP: who must be consulted before changing these work items. */
+export function whoToTalkTo(snap, keys, opts = {}) {
+  const res = analyse(snap, opts);
+  const people = new Map(snap.people.map((p) => [p.id, p]));
+  const touched = res.requirements.filter((r) => keys.includes(r.from) || keys.includes(r.to));
+  return touched.map((r) => {
+    const other = keys.includes(r.from) ? r.to : r.from;
+    const otherAssignee = keys.includes(r.from) ? r.b : r.a;
+    return {
+      workItem: other,
+      relation: r.link.type,
+      owner: people.get(otherAssignee)?.name ?? 'Unassigned',
+      ownerIsAgent: people.get(otherAssignee)?.kind === 'agent',
+      coordination: r.state,
+      risk: r.risk,
+      bridge: r.broker ? people.get(r.broker.id)?.name : null,
+    };
+  });
+}

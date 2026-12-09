@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Faultline demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* VOICE: an engineering-ops instrument, calm and exact.
+   IDEA: a seismograph map: two layers of the same org, the fault shows where they don't line up.
+   PICTURE: the live two-layer team map (dependencies vs conversations), driven by the real engine.
+   COLOUR/TYPE: white, ink, deep blue for "talk", one hot red for fault lines, green for covered; Space Grotesk + Inter.
+   LAYOUT: finding as title, map + score first screen, then the issue panel, link-it-yourself, MCP and agent. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1216);--panel:light-dark(#f6f7f9,#171b21);--line:light-dark(#dfe1e6,#2c333d);--ink:light-dark(#172033,#e7ebf0);--mute:light-dark(#5e6c84,#9aa6b5);--talk:light-dark(#1f5fbf,#6ea2f0);--fault:light-dark(#d1242f,#ff6b6b);--ok:light-dark(#1f8a4c,#4cc38a);--warn:light-dark(#b45309,#f0a040);--chip:light-dark(#eef1f5,#222832)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.08;margin:0;text-wrap:balance}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.mute{color:var(--mute)}.small{font-size:13px}code,pre,.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.btn{font:600 15px Inter,sans-serif;border:0;border-radius:8px;padding:11px 16px;min-height:44px;cursor:pointer;background:var(--talk);color:#fff}.btn.ghost{background:var(--chip);color:var(--ink)}.btn:disabled{opacity:.5;cursor:default}.btn:focus-visible,select:focus-visible{outline:3px solid var(--talk);outline-offset:2px}
+.lz{display:inline-block;font:600 12px Inter;padding:2px 8px;border-radius:4px;white-space:nowrap}.lz.r{background:var(--fault);color:#fff}.lz.a{background:var(--warn);color:#fff}.lz.g{background:var(--ok);color:#fff}.lz.n{background:var(--chip);color:var(--ink)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,40px);align-items:start}
+.hero h1{font-size:clamp(30px,4vw,46px);margin:10px 0 14px}
+.brand{display:flex;gap:10px;align-items:center;font:600 15px "Space Grotesk"}
+.score{display:flex;gap:28px;flex-wrap:wrap;margin:22px 0}.score b{display:block;font:600 clamp(40px,5vw,56px)/1 "Space Grotesk"}
+.score b.bad{color:var(--fault)}.score span{font-size:13px;color:var(--mute)}
+.fig{position:relative;min-height:420px;background:var(--panel);border-radius:14px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.toggles{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.toggles button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin-top:10px}.legend i{display:inline-block;width:22px;height:0;border-top:3px solid;vertical-align:middle;margin-right:6px}
+@media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band"><div class="wrap hero">
+  <div>
+    <div class="brand"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#1f5fbf"/><path d="M5 18 L10 11 L13 14 L19 6" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 2"/></svg>Faultline</div>
+    <h1 id="headline">Payments is blocked by Identity, and the two owners haven't spoken in 90 days.</h1>
+    <p>Dependency maps show what blocks what. Faultline lays a second map on top, who actually talks to whom, and flags the dependencies where the people involved aren't talking.</p>
+    <div class="score">
+      <div><b id="cong">–</b><span>coordination congruence</span></div>
+      <div><b id="nfault" class="bad">–</b><span>open fault lines</span></div>
+      <div><b id="ndeps">–</b><span>dependencies analysed</span></div>
+    </div>
+    <p class="small mute">Sample org "Northwind Pay": 5 teams, 13 people, 2 agents. This page runs the real Faultline scoring engine in your browser, the same code the Forge app runs.</p>
+  </div>
+  <div>
+    <div class="fig" id="mapfig"><svg id="map" role="img" aria-label="Team map: dependencies and conversations"></svg></div>
+    <div class="toggles" role="group" aria-label="Map layers">
+      <button class="btn ghost" data-layer="both" aria-pressed="true">Both layers</button>
+      <button class="btn ghost" data-layer="deps" aria-pressed="false">What blocks what</button>
+      <button class="btn ghost" data-layer="talk" aria-pressed="false">Who talks to whom</button>
+    </div>
+    <div class="legend"><span><i style="border-color:var(--fault);border-top-style:dashed"></i>dependency, owners not talking</span><span><i style="border-color:var(--ok)"></i>dependency, covered</span><span><i style="border-color:var(--talk);opacity:.5"></i>conversation volume</span></div>
+  </div>
+</div></section>
+
+<style>
+.list{border-top:1px solid var(--line)}.row{display:grid;grid-template-columns:64px minmax(0,1.1fr) minmax(0,2.4fr) auto;gap:16px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+.row h3{font-size:17px}.row p{margin:2px 0 0;font-size:14px;color:var(--mute)}
+@media(max-width:700px){.row{grid-template-columns:56px minmax(0,1fr)}.row .why,.row .go{grid-column:1/-1}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2 style="font-size:28px;margin-bottom:6px">Fault lines, riskiest first</h2>
+  <p class="mute" style="margin-top:0">Risk blends how hard the dependency blocks, how close the due date is, priority, and how little the owners communicate.</p>
+  <div class="list" id="faults"></div>
+</div></section>
+
+<style>
+.issue{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:0;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.issue .main{padding:24px}.issue aside{background:var(--panel);padding:20px;border-left:1px solid var(--line)}
+.crumb{font-size:13px;color:var(--mute)}.issue h3{font-size:24px;margin:6px 0 14px}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:6px 12px;font-size:14px}.kv dt{color:var(--mute)}.kv dd{margin:0}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:12px}
+.comment{display:grid;grid-template-columns:32px 1fr;gap:10px;margin-top:14px;animation:in .5s ease}
+.av{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font:600 12px Inter;color:#fff;background:#6b5bd6}
+.mention{background:color-mix(in srgb,var(--talk) 15%,transparent);color:var(--talk);border-radius:4px;padding:0 3px;font-weight:500}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1}}
+@media(max-width:820px){.issue{grid-template-columns:minmax(0,1fr)}.issue aside{border-left:0;border-top:1px solid var(--line)}}
+</style>
+<section class="band" style="background:var(--panel)"><div class="wrap">
+  <h2 style="font-size:28px;margin-bottom:6px">Inside Jira: the work item panel</h2>
+  <p class="mute" style="margin-top:0">What Arjun sees on PAY-142. One click opens a bridge: a comment on both work items, mentioning both owners and the person who has worked with each.</p>
+  <div class="issue" style="background:var(--bg)">
+    <div class="main">
+      <div class="crumb">Payments / PAY-142</div>
+      <h3>Move ledger writes to idempotency keys</h3>
+      <dl class="kv"><dt>Assignee</dt><dd>Arjun Mehta</dd><dt>Status</dt><dd>In Progress</dd><dt>Due</dt><dd>18 Dec 2026</dd><dt>Is blocked by</dt><dd>IDN-77 Rotating refresh tokens (Identity, Mei Chen, due 16 Dec)</dd><dt>Is blocked by</dt><dd>PAY-150 Emit payment events to the stream (Payments, Sara Okafor)</dd></dl>
+      <h4 style="margin:22px 0 0">Activity</h4>
+      <div id="activity"><p class="small mute">No comments yet.</p></div>
+    </div>
+    <aside><div style="font:600 15px 'Space Grotesk'">Faultline</div><div id="panel"></div></aside>
+  </div>
+</div></section>
+
+<style>
+.try{display:grid;grid-template-columns:repeat(3,minmax(0,auto));gap:12px;align-items:end;justify-content:start}
+select{font:16px Inter;min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+@media(max-width:700px){.try{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band"><div class="wrap">
+  <h2 style="font-size:28px;margin-bottom:6px">Try it: link two work items</h2>
+  <p class="mute" style="margin-top:0">In Jira this runs on the issue-link trigger. It comments only when the new dependency is risky, so teams aren't spammed.</p>
+  <form class="try" id="tryform">
+    <label>This work item<select id="tfrom"></select></label>
+    <label>blocks<select id="tto"></select></label>
+    <button class="btn" type="submit">Create dependency</button>
+  </form>
+  <div id="tryout" class="card" hidden></div>
+</div></section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+pre.term{background:#0d1117;color:#d6deeb;border-radius:12px;padding:16px;font-size:13px;line-height:1.5;margin:0;max-height:420px;overflow:auto;white-space:pre-wrap}
+.term .p{color:#7fdbca}.term .c{color:#8b96a8}
+.chat{border:1px solid var(--line);border-radius:12px;padding:14px;min-height:300px;display:flex;flex-direction:column;gap:10px}
+.bubble{padding:10px 12px;border-radius:10px;font-size:14px;max-width:92%}.bubble.u{align-self:flex-end;background:var(--talk);color:#fff}.bubble.b{background:var(--panel)}
+.starters{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" style="background:var(--panel)"><div class="wrap two">
+  <div>
+    <h2 style="font-size:24px;margin-bottom:6px">Coding agents ask first, over MCP</h2>
+    <p class="mute" style="margin-top:0">Faultline's actions are exposed as MCP tools. Before Claude Code or Cursor changes code for a work item, it can ask who has to be consulted.</p>
+    <label style="margin-bottom:10px">Work item<select id="mcpkey"></select></label>
+    <pre class="term" id="term"></pre>
+  </div>
+  <div>
+    <h2 style="font-size:24px;margin-bottom:6px">Faultline Broker, the Rovo agent</h2>
+    <p class="mute" style="margin-top:0">Assign it a work item or chat with it. Its answers come from the same actions; here they are rendered from the engine output without an LLM.</p>
+    <div class="starters" id="starters"></div>
+    <div class="chat" id="chat" aria-live="polite"></div>
+  </div>
+</div></section>
+
+<style>.how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}.how h3{font-size:18px;margin-bottom:6px}@media(max-width:820px){.how{grid-template-columns:minmax(0,1fr)}}</style>
+<section class="band"><div class="wrap">
+  <div class="how">
+    <div><h3>1. Who needs to talk</h3><p class="mute">Every dependency link pairs the owners of both work items: coordination requirements, CR = TA × TD × TAᵀ (Cataldo and Herbsleb). Weighted by link type, due date and priority.</p></div>
+    <div><h3>2. Who actually talks</h3><p class="mute">From the Teamwork Graph: shared Jira comment threads, @mentions, PR reviews, meetings and co-edited pages, decayed with a 30-day half-life over 90 days.</p></div>
+    <div><h3>3. The gap, and who can close it</h3><p class="mute">Uncovered requirements are fault lines. The bridge is the person with the strongest two-hop path between the owners. Agent-owned work always needs an accountable human.</p></div>
+  </div>
+</div></section>
+
+<script>
+{
+/*ENGINE*/
+/*SCENARIO*/
+
+const NOW = DEMO_NOW;
+let snap = demoSnapshot();
+let layer = 'both';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const personBy = () => new Map(snap.people.map((p) => [p.id, p]));
+const teamName = (id) => snap.teams.find((t) => t.id === id)?.name ?? id;
+const lz = (risk) => `<span class="lz ${risk >= 70 ? 'r' : risk >= 35 ? 'a' : 'g'}">${risk}</span>`;
+const STATE = { gap: 'Not talking', 'agent-owned': 'Agent-owned', unowned: 'Unowned', 'via-broker': 'Only via a bridge', direct: 'Talking' };
+let result = analyse(snap, { now: NOW });
+let prevCong = null;
+
+function animateNumber(el, from, to) {
+  if (from === null || matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = `${Math.round(to)}%`; return; }
+  const t0 = performance.now();
+  const step = (t) => { const k = Math.min(1, (t - t0) / 700); el.textContent = `${Math.round(from + (to - from) * k)}%`; if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+
+function renderScore() {
+  const c = result.congruence * 100;
+  animateNumber($('cong'), prevCong, c);
+  prevCong = c;
+  $('nfault').textContent = result.faultLines.filter((f) => f.risk >= 30).length;
+  $('ndeps').textContent = result.requirements.length;
+  const top = result.faultLines.find((f) => f.state === 'gap');
+  $('headline').textContent = top
+    ? `${teamName(top.toTeam)} is blocked by ${teamName(top.fromTeam)}, and the two owners haven't spoken in 90 days.`
+    : 'Every cross-team dependency is covered by real conversation.';
+}
+
+function drawMap() {
+  const s = $('map');
+  const W = s.clientWidth, H = s.clientHeight;
+  const nr = W < 420 ? 38 : 46, cx = W / 2, cy = H / 2 + 4, R = Math.min(W, H) / 2 - nr - 14;
+  const pos = {};
+  snap.teams.forEach((t, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / snap.teams.length; pos[t.id] = [cx + R * Math.cos(a), cy + R * Math.sin(a)]; });
+  const bend = (x1, y1, x2, y2, k) => { const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, dx = x2 - x1, dy = y2 - y1; return `M${x1} ${y1} Q${mx - dy * k} ${my + dx * k} ${x2} ${y2}`; };
+  let g = '';
+  if (layer !== 'deps') {
+    for (const c of result.teamMatrix) {
+      if (c.actual < 0.5) continue;
+      const [a, b] = c.teams; const [x1, y1] = pos[a], [x2, y2] = pos[b];
+      g += `<path d="${bend(x1, y1, x2, y2, -0.12)}" fill="none" stroke="var(--talk)" stroke-opacity=".35" stroke-width="${Math.min(14, 2 + Math.log2(1 + c.actual) * 2.2)}" stroke-linecap="round"/>`;
+    }
+  }
+  if (layer !== 'talk') {
+    for (const c of result.teamMatrix) {
+      if (!c.required) continue;
+      const [a, b] = c.teams; const [x1, y1] = pos[a], [x2, y2] = pos[b];
+      const fault = c.gap === 'fault';
+      g += `<path d="${bend(x1, y1, x2, y2, 0.12)}" fill="none" stroke="${fault ? 'var(--fault)' : 'var(--ok)'}" stroke-width="${2 + c.required * 1.2}" ${fault ? 'stroke-dasharray="9 7"' : ''} stroke-linecap="round" style="transition:stroke .6s"/>`;
+    }
+  }
+  for (const t of snap.teams) {
+    const [x, y] = pos[t.id];
+    const humans = snap.people.filter((p) => p.teams.includes(t.id) && p.kind === 'human').length;
+    const agents = snap.people.filter((p) => p.teams.includes(t.id) && p.kind === 'agent').length;
+    g += `<circle cx="${x}" cy="${y}" r="${nr}" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.5"/>`;
+    g += `<text x="${x}" y="${y - 3}" text-anchor="middle" font-family="Space Grotesk" font-weight="600" font-size="${nr < 40 ? 11.5 : 13}" fill="var(--ink)">${esc(t.name)}</text>`;
+    g += `<text x="${x}" y="${y + 13}" text-anchor="middle" font-size="11" fill="var(--mute)">${humans}${agents ? ` + ${agents} agent` : ' people'}</text>`;
+  }
+  s.innerHTML = g;
+}
+
+function renderFaults() {
+  const p = personBy();
+  $('faults').innerHTML = result.faultLines.map((f) => `
+    <div class="row">
+      <div>${lz(f.risk)}</div>
+      <div><h3>${esc(f.from)} → ${esc(f.to)}</h3><p>${esc(teamName(f.fromTeam))} → ${esc(teamName(f.toTeam))} · ${esc(STATE[f.state] ?? f.state)}${f.due ? ` · due ${esc(f.due)}` : ''}</p></div>
+      <div class="why"><p style="color:var(--ink)">${esc(f.explanation)}</p></div>
+      <div class="go small mute">${f.broker ? 'Bridge: ' + esc(p.get(f.broker.id)?.name) : f.steward ? 'Loop in: ' + esc(p.get(f.steward.id)?.name) : ''}</div>
+    </div>`).join('') || '<p class="mute" style="padding:14px 0">No fault lines.</p>';
+}
+
+let bridged = false;
+function renderPanel() {
+  const p = personBy();
+  const mine = result.requirements.filter((r) => r.to === 'PAY-142' || r.from === 'PAY-142');
+  $('panel').innerHTML = mine.map((r) => {
+    const covered = r.coverage >= 1;
+    const btn = !covered && !bridged && r.broker
+      ? `<button class="btn" data-bridge="${esc(r.from)}>${esc(r.to)}" style="margin-top:10px">Open a bridge via ${esc(p.get(r.broker.id)?.name)}</button>` : '';
+    return `<div class="card">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${covered ? '<span class="lz g">Covered</span>' : lz(r.risk)}<span class="lz n">${esc(STATE[r.state] ?? r.state)}</span></div>
+      <div style="margin-top:8px"><b>${esc(r.from)}</b> blocks <b>${esc(r.to)}</b></div>
+      <div class="small mute">${esc(teamName(r.fromTeam))} → ${esc(teamName(r.toTeam))}</div>
+      <p style="font-size:14px;margin:8px 0 0">${covered ? `${esc(p.get(r.a)?.name)} and ${esc(p.get(r.b)?.name)} are in recent contact. Nothing to do.` : esc(r.explanation ?? result.faultLines.find((f) => f.from === r.from && f.to === r.to)?.explanation)}</p>
+      ${btn}</div>`;
+  }).join('');
+  for (const b of $('panel').querySelectorAll('[data-bridge]')) b.addEventListener('click', () => openBridge(b.dataset.bridge));
+}
+
+function comment(who, html) {
+  const initials = who.split(' ').map((w) => w[0]).join('').slice(0, 2);
+  return `<div class="comment"><div class="av" style="background:#1f5fbf">${esc(initials)}</div><div><div class="small"><b>${esc(who)}</b> <span class="mute">just now</span></div><div style="font-size:14px">${html}</div></div></div>`;
+}
+
+function openBridge(key) {
+  const [from, to] = key.split('>');
+  const r = result.requirements.find((q) => q.from === from && q.to === to);
+  const p = personBy();
+  const m = (id) => `<span class="mention">@${esc(p.get(id)?.name)}</span>`;
+  bridged = true;
+  $('activity').innerHTML = comment('Faultline', `This work depends on ${esc(from)}. The owners have had no shared threads, PR reviews or meetings in the last 90 days. First due date: ${esc(r.due)}.<br>Proposing a 15-minute sync between ${m(r.a)}, ${m(r.b)} and ${m(r.broker.id)}. ${esc(p.get(r.broker.id)?.name)} has worked with both sides and can broker it. Faultline will check back in two days.`)
+    + `<p class="small mute" style="margin:10px 0 0">The same comment is posted on ${esc(from)}.</p>`;
+  setTimeout(() => {
+    $('activity').innerHTML += comment(p.get(r.a).name, `${m(r.b)} sure, Thursday 10:30 works. Heads up: refresh tokens now rotate on every use, so the ledger client must not cache them.`);
+    snap = { ...snap, interactions: [...snap.interactions, { a: r.a, b: r.b, channel: 'comment', at: NOW }, { a: r.a, b: r.b, channel: 'meeting', at: NOW }] };
+    refresh();
+  }, 1200);
+  renderPanel();
+}
+
+function fillSelects() {
+  const opts = snap.workItems.map((w) => `<option value="${esc(w.key)}">${esc(w.key)} · ${esc(w.summary)}</option>`).join('');
+  $('tfrom').innerHTML = opts; $('tto').innerHTML = opts; $('mcpkey').innerHTML = opts;
+  $('tfrom').value = 'PLAT-20'; $('tto').value = 'IDN-80'; $('mcpkey').value = 'PAY-142';
+}
+
+$('tryform').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const from = $('tfrom').value, to = $('tto').value, out = $('tryout');
+  out.hidden = false;
+  if (from === to) { out.innerHTML = 'A work item cannot block itself.'; return; }
+  if (snap.links.some((l) => l.from === from && l.to === to)) { out.innerHTML = 'That dependency already exists.'; return; }
+  snap = { ...snap, links: [...snap.links, { from, to, type: 'blocks' }] };
+  refresh();
+  const r = result.requirements.find((q) => q.from === from && q.to === to);
+  const f = result.faultLines.find((q) => q.from === from && q.to === to);
+  if (!r) { out.innerHTML = 'Both items are done, so nothing to coordinate.'; return; }
+  out.innerHTML = f && f.crossTeam && f.risk >= 70
+    ? `${lz(f.risk)} <b>Faultline commented on ${esc(to)}:</b> new cross-team dependency, risk ${f.risk}/100. ${esc(f.explanation)}`
+    : `${f ? lz(f.risk) : '<span class="lz g">Covered</span>'} <b>No comment posted.</b> ${f ? esc(f.explanation) + ' Below the comment threshold of 70, so it only shows in the panel.' : 'The owners already talk regularly.'}`;
+});
+
+function renderTerm() {
+  const key = $('mcpkey').value;
+  const out = whoToTalkTo(snap, [key], { now: NOW }).sort((a, b) => b.risk - a.risk);
+  const body = JSON.stringify({ workItem: key, consult: out }, null, 2);
+  $('term').innerHTML = `<span class="c">&gt; implement ${esc(key)}</span>\n<span class="p">● Faultline · who-to-talk-to</span>(issueKey: "${esc(key)}")\n${esc(body)}\n\n<span class="c">${out.some((o) => o.risk >= 70)
+    ? `Claude: before I change code for ${esc(key)}, ${esc(out.filter((o) => o.risk >= 70).map((o) => o.owner + ' (' + o.workItem + ')').join(', '))} should be consulted; you have no recent contact.`
+    : out.length ? `Claude: dependencies are covered; proceeding.` : `Claude: no dependencies; proceeding.`}</span>`;
+}
+
+const STARTERS = ['Where are our fault lines this sprint?', 'Who do I need to talk to before I start PAY-142?', 'Who owns the agent work on MOB-31?'];
+function brokerSay(q) {
+  const p = personBy(); const chat = $('chat');
+  chat.innerHTML += `<div class="bubble u">${esc(q)}</div>`;
+  let a;
+  if (q.startsWith('Where')) {
+    const top = result.faultLines.filter((f) => f.risk >= 30).slice(0, 3);
+    a = `Congruence is ${Math.round(result.congruence * 100)}%. ${top.length} fault lines need attention:<br>` + top.map((f) => `• <b>${esc(f.from)} → ${esc(f.to)}</b> (risk ${f.risk}): ${esc(f.explanation)}`).join('<br>') + '<br>Want me to open a bridge on the first one?';
+  } else if (q.includes('PAY-142')) {
+    const o = whoToTalkTo(snap, ['PAY-142'], { now: NOW }).sort((x, y) => y.risk - x.risk);
+    a = o.map((x) => `• <b>${esc(x.owner)}</b> owns ${esc(x.workItem)} (${esc(STATE[x.coordination] ?? x.coordination)}, risk ${x.risk})${x.bridge ? `, bridge: ${esc(x.bridge)}` : ''}`).join('<br>');
+  } else {
+    const r = result.requirements.find((q2) => q2.to === 'MOB-31');
+    a = `MOB-31 is assigned to the ${esc(p.get(r.b)?.name)}, and it depends on ${esc(r.from)} (${esc(p.get(r.a)?.name)}, Platform). Agents don't have hallway conversations, so a human must own this one. The best accountable human is <b>${esc(p.get(r.steward.id)?.name)}</b>, who already talks with ${esc(p.get(r.a)?.name)}.`;
+  }
+  chat.innerHTML += `<div class="bubble b">${a}</div>`;
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function refresh() {
+  result = analyse(snap, { now: NOW });
+  renderScore(); drawMap(); renderFaults(); renderPanel(); renderTerm();
+}
+
+for (const b of document.querySelectorAll('[data-layer]')) b.addEventListener('click', () => {
+  layer = b.dataset.layer;
+  for (const x of document.querySelectorAll('[data-layer]')) x.setAttribute('aria-pressed', String(x === b));
+  drawMap();
+});
+$('mcpkey').addEventListener('change', renderTerm);
+$('starters').innerHTML = STARTERS.map((s, i) => `<button class="btn ghost" data-s="${i}">${esc(s)}</button>`).join('');
+for (const b of $('starters').querySelectorAll('[data-s]')) b.addEventListener('click', () => brokerSay(STARTERS[+b.dataset.s]));
+const ro = new ResizeObserver(drawMap); ro.observe($('mapfig'));
+fillSelects();
+refresh();
+}
+</script>
+</body>
+</html>

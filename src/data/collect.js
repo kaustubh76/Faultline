@@ -1,0 +1,126 @@
+/**
+ * Build a Faultline snapshot (people, teams, work items, links, interactions).
+ *
+ * Two maps, two scopes:
+ *  - the WORK map is the dependencies in scope (one work item, or one space);
+ *  - the TALK map is everything the owners of those dependencies touched in the last 90 days
+ *    (their "ego network"), because people talk on many other tickets, not just this one.
+ *
+ * Bounded by a budget and a deadline so it never blows the Forge invocation limit; when the
+ * budget runs out it returns what it has with a note, never silently.
+ */
+import { searchIssues, getComments, toWorkItem, linksOf, interactionsFromComments, egoJql } from './jira.js';
+
+export const BUDGETS = {
+  panel: { seed: 20, people: 12, egoPerPerson: 12, threads: 90, ms: 18000 },
+  page: { seed: 60, people: 25, egoPerPerson: 10, threads: 150, ms: 20000 },
+  background: { seed: 300, people: 80, egoPerPerson: 25, threads: 1200, ms: 600000 },
+};
+
+/**
+ * @param {object} p
+ * @param {{get, post}} p.client   Jira client (forgeClient or fetchClient)
+ * @param {string} p.jql           seed work items (the work map)
+ * @param {object=} p.twg          optional Teamwork Graph enricher (user context only)
+ * @param {object=} p.budget       one of BUDGETS
+ */
+export async function collect({ client, jql, twg = null, budget = BUDGETS.panel, now = Date.now }) {
+  const started = now();
+  const timeLeft = () => budget.ms - (now() - started);
+  const notes = [];
+  const stats = { seed: 0, linked: 0, egoIssues: 0, threads: 0, people: 0 };
+
+  // 1. Work map: seed items and their dependencies (one hop, across spaces).
+  const seed = await searchIssues(client, jql, budget.seed);
+  stats.seed = seed.length;
+  const issues = new Map(seed.map((i) => [i.key, i]));
+  const links = [];
+  for (const i of seed) links.push(...linksOf(i));
+  const missing = [...new Set(links.flatMap((l) => [l.from, l.to]))].filter((k) => !issues.has(k));
+  for (let i = 0; i < missing.length; i += 90) {
+    for (const it of await searchIssues(client, `key in (${missing.slice(i, i + 90).join(',')})`, 100)) issues.set(it.key, it);
+  }
+  stats.linked = issues.size - seed.length;
+  const uniqueLinks = [...new Map(links.map((l) => [`${l.from}>${l.to}`, l])).values()]
+    .filter((l) => issues.has(l.from) && issues.has(l.to));
+
+  // 2. Teams: the space each work item lives in, upgraded to Atlassian teams when the graph knows.
+  const teams = new Map();
+  const teamOfProject = new Map();
+  for (const i of issues.values()) {
+    const proj = i.fields.project;
+    if (!proj || teamOfProject.has(proj.key)) continue;
+    let team = null;
+    if (twg) team = await twg.teamForSpace(proj).catch((e) => { notes.push(`teams: ${e.message}`); return null; });
+    team ??= { id: proj.key, name: proj.name ?? proj.key };
+    teamOfProject.set(proj.key, team.id);
+    teams.set(team.id, team);
+  }
+  const workItems = [...issues.values()].map((i) => toWorkItem(i, (pk) => teamOfProject.get(pk) ?? pk));
+
+  // 3. People: the owners of every work item in the work map.
+  const people = new Map();
+  const addPerson = (id, name, type, team) => {
+    if (!id) return;
+    if (!people.has(id)) people.set(id, { id, name: name ?? 'Unknown', kind: type === 'app' ? 'agent' : 'human', teams: team ? [team] : [] });
+    else if (team && !people.get(id).teams.includes(team)) people.get(id).teams.push(team);
+  };
+  for (const w of workItems) addPerson(w.assignee, w.assigneeName, w.assigneeType, w.team);
+  const owners = [...new Set(uniqueLinks.flatMap((l) => [byKey(workItems, l.from)?.assignee, byKey(workItems, l.to)?.assignee]).filter(Boolean))]
+    .filter((id) => people.get(id)?.kind === 'human');
+
+  // 4. Talk map: every thread the owners touched recently, not just the ones in scope.
+  const threads = new Map(); // key -> assignee
+  for (const w of workItems) threads.set(w.key, w.assignee);
+  let ownersScanned = 0;
+  for (const id of owners.slice(0, budget.people)) {
+    if (timeLeft() < 4000) { notes.push(`Time budget reached: talk map covers ${ownersScanned} of ${owners.length} owners.`); break; }
+    const ego = await searchIssues(client, egoJql(id), budget.egoPerPerson).catch((e) => { notes.push(`activity of one owner: ${e.message}`); return []; });
+    for (const it of ego) if (!threads.has(it.key)) { threads.set(it.key, it.fields.assignee?.accountId ?? null); stats.egoIssues++; }
+    ownersScanned++;
+  }
+  if (owners.length > budget.people) notes.push(`Talk map covers the first ${budget.people} of ${owners.length} owners.`);
+
+  const interactions = [];
+  const keys = [...threads.keys()].slice(0, budget.threads);
+  if (threads.size > budget.threads) notes.push(`Read ${budget.threads} of ${threads.size} comment threads.`);
+  for (let i = 0; i < keys.length; i += 8) {
+    if (timeLeft() < 2500) { notes.push(`Time budget reached after ${i} of ${keys.length} threads.`); break; }
+    const batch = keys.slice(i, i + 8);
+    const results = await Promise.all(batch.map((k) => getComments(client, k).catch(() => [])));
+    batch.forEach((k, j) => {
+      const comments = results[j];
+      if (!comments.length) return;
+      stats.threads++;
+      interactions.push(...interactionsFromComments(comments, threads.get(k)));
+      for (const c of comments) addPerson(c.author?.accountId, c.author?.displayName, c.author?.accountType, null);
+    });
+  }
+
+  // 5. Teamwork Graph: real team membership, PR reviews and meetings (user context only).
+  if (twg) {
+    for (const id of owners.slice(0, budget.people)) {
+      if (timeLeft() < 3000) { notes.push('Time budget reached before all Teamwork Graph signals were read.'); break; }
+      const extra = await twg.forPerson(id).catch((e) => { notes.push(`graph: ${e.message}`); return null; });
+      if (!extra) continue;
+      for (const t of extra.teams ?? []) {
+        if (!teams.has(t.id)) teams.set(t.id, t);
+        const p = people.get(id);
+        if (p && !p.teams.includes(t.id)) p.teams.push(t.id);
+      }
+      interactions.push(...(extra.interactions ?? []));
+    }
+  }
+  for (const p of people.values()) if (!p.teams.length) p.teams.push('unknown');
+
+  stats.people = people.size;
+  return {
+    snapshot: { teams: [...teams.values()], people: [...people.values()], workItems, links: uniqueLinks, interactions },
+    notes,
+    stats,
+  };
+}
+
+function byKey(items, key) {
+  return items.find((w) => w.key === key);
+}

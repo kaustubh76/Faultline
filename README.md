@@ -1,0 +1,71 @@
+# Faultline
+
+Find the cross-team dependencies where the people involved aren't talking, before the deadline breaks there.
+
+Dependency apps draw *what blocks what*. Faultline lays a second map on top, *who actually talks to whom* (Jira comment threads and mentions, plus Teamwork Graph PR reviews, meetings and team membership), and flags every dependency where the two don't line up. It implements socio-technical congruence (Cataldo, Herbsleb et al.).
+
+## What's in this repo
+
+| Path | What it is |
+| --- | --- |
+| `src/engine/faultline.js` | Scoring engine: coordination requirements, recency-decayed ties, congruence, two-hop brokers, accountable humans for agent-owned work |
+| `src/engine/bridges.js` | Bridge follow-up loop: open, nudge once after 48 h, connected, or stale after 7 days |
+| `src/data/collect.js` | Builds the two maps: dependencies in scope, plus each owner's last 90 days of activity (their own work, reports and watched items), within a time and size budget that reports partial data |
+| `src/data/jira.js`, `client.js`, `fetch-client.js` | Jira adapter behind an injectable client (Forge in production, fetch in scripts and tests) |
+| `src/data/twg.js` | Teamwork Graph curated queries (asUser, paging, retries, HTTP-200 errors), cached 6 h |
+| `src/service.js`, `src/summary.js` | Where work happens: live panel, stored space results refreshed by a queue, bridge records |
+| `src/triggers/jobs.js` | Queue consumer (15-minute budget) and the hourly job (bridge follow-ups, refresh viewed spaces) |
+| `src/triggers/issuelink.js` | New link: score it as the app, comment only when risk >= 70 |
+| `src/space-page/` + `static/space-page/` | Custom UI space page: two-layer map, fault lines, bridges, Ask the Broker (opens Rovo Chat), sample-org mode |
+| `src/frontend/issue-panel.jsx` | UI Kit work item panel with bridge status |
+| `src/actions/index.js` | Rovo actions shared by the Broker agent and the MCP tools |
+| `skills/faultline/SKILL.md` | Open-source skill for Claude Code, Cursor and other agents |
+| `scripts/setup.sh`, `scripts/inspect-site.mjs`, `seed/seed.mjs` | Demo-site setup, read-only site check, scenario seeding |
+| `test/` | 24 tests including a mock Jira REST server used for end-to-end seed, collect and bridge tests; `test/ui` runs the real space-page bundle in a browser |
+
+Checks run: `npm test` (24/24), Forge manifest validation, Forge client-side linter run offline (0 problems), esbuild compile of every function and UI entry point, space page in headless Chrome (real, sample and empty modes; no script errors).
+
+Not yet done (needs your Atlassian login): `scripts/setup.sh` and `scripts/inspect-site.mjs` on your demo site, and a live check of the Teamwork Graph PR and meeting queries.
+
+## For judges (paste into the submission)
+
+1. Install with the installation link, on Jira. An org admin should install it (Teamwork Graph scopes).
+2. Open any Jira space > **Faultline** in the space navigation. Choose **Sample org** to see the full experience immediately on labelled demo data; **This space** analyses your own linked work items.
+3. On any work item with "blocks" links, open the **Faultline** panel.
+4. Rovo: chat with **Faultline Broker**, or press **Ask the Broker** on a fault line.
+5. MCP (optional): Atlassian Administration > Apps > Sites > your site > Connected apps > Faultline > turn tools on; then add `https://mcp.atlassian.com/forge/<app-uuid>` to Claude Code and copy `skills/faultline`.
+
+## Run it
+
+Codegeist gives every participant a free demo site (Jira, Confluence, JSM, Rovo Enterprise, seeded demo data, 90 days). One script does the rest:
+
+```bash
+./scripts/setup.sh   # installs the CLI, runs tests, forge login, forge site provision,
+                     # forge register, forge deploy, forge install --demo-site
+```
+
+Then, before seeding anything, see what Faultline finds in the seeded data. Judges' demo sites start from the same seed, so this is what they will see:
+
+```bash
+ATLASSIAN_SITE=https://<demo-site>.atlassian.net ATLASSIAN_EMAIL=<you> ATLASSIAN_API_TOKEN=<token> \
+  node scripts/inspect-site.mjs            # read-only; prints GOOD / PARTIAL / EMPTY
+```
+
+If it prints EMPTY or PARTIAL, seed the Northwind Pay scenario with `node seed/seed.mjs` (instructions at the top of that file; it creates the spaces, work items, links and persona comments).
+
+### Coding agents (MCP bonus)
+
+1. Atlassian Administration > Apps > Sites > your site > Connected apps > Faultline: turn its tools on (off by default).
+2. `claude mcp add --transport http faultline https://mcp.atlassian.com/forge/<app-uuid>` (the UUID after `ari:cloud:ecosystem::app/` in `manifest.yml`).
+3. Copy `skills/faultline/` into `~/.claude/skills/` (or your agent's skills folder). The open-source `SKILL.md` tells the agent to call `who-to-talk-to` before changing code for a work item.
+
+## Day-1 verification list
+
+1. In `https://<site>.atlassian.net/gateway/api/graphql/twg`, run each query in `src/data/twg.js`; fix the `ExternalPullRequest` and `ExternalCalendarEvent` fragments and add their per-object scopes to the manifest.
+2. Confirm the Faultline Broker agent can be added to a work item (Agents button / assignee picker). If not, the demo uses @mention and Rovo Chat.
+3. Fire `avi:jira:created:issuelink` once and check the payload field names used in `src/triggers/issuelink.js`.
+4. Test the MCP endpoint with the app installed on Jira only (a reported bug affects apps on Jira + Confluence).
+
+## Privacy stance
+
+Faultline reports on dependencies, not people. It never ranks individuals, shows only the pair of owners on a dependency (who already work on it together), and runs every Teamwork Graph query as the viewing user, so it can only see what that user can see.

@@ -1,0 +1,135 @@
+/**
+ * In-memory Jira Cloud REST mock: enough of /rest/api/3 (including the JQL shapes Faultline
+ * sends) for seed.mjs, inspect-site.mjs and collect() to be tested offline end to end.
+ */
+import http from 'node:http';
+
+export function startMockJira() {
+  const users = new Map(); // email -> {accountId, displayName}
+  const projects = new Map();
+  const issues = new Map();
+  const links = [];
+  const comments = new Map();
+  const watchers = new Map();
+  const log = [];
+  let seq = 0;
+
+  const who = (req) => {
+    const b64 = (req.headers.authorization ?? '').replace('Basic ', '');
+    const email = Buffer.from(b64, 'base64').toString().split(':')[0];
+    if (!users.has(email)) users.set(email, { accountId: `acc-${email.split('@')[0].replace(/\W/g, '')}`, displayName: email.split('@')[0] });
+    return users.get(email);
+  };
+  const nameOf = (id) => [...users.values()].find((u) => u.accountId === id)?.displayName;
+  const issueJson = (i) => ({
+    key: i.key, id: i.id,
+    fields: {
+      summary: i.summary,
+      assignee: i.assignee ? { accountId: i.assignee, displayName: nameOf(i.assignee), accountType: i.assigneeType ?? 'atlassian' } : null,
+      reporter: i.reporter ? { accountId: i.reporter, displayName: nameOf(i.reporter) } : null,
+      status: { name: i.done ? 'Done' : 'In Progress', statusCategory: { key: i.done ? 'done' : 'indeterminate' } },
+      duedate: i.duedate ?? null,
+      priority: { name: 'High' },
+      project: { key: i.project, id: projects.get(i.project)?.id, name: projects.get(i.project)?.name },
+      updated: i.updated,
+      issuelinks: links.flatMap((l) =>
+        l.inward === i.key ? [{ id: l.id, type: { name: l.type }, outwardIssue: { key: l.outward } }]
+        : l.outward === i.key ? [{ id: l.id, type: { name: l.type }, inwardIssue: { key: l.inward } }] : []),
+    },
+  });
+
+  /** The JQL Faultline actually sends, and nothing more. Unknown JQL is an error, as in Jira. */
+  function matchJql(jql) {
+    const all = [...issues.values()];
+    let m;
+    if ((m = jql.match(/^key = ([\w-]+)$/))) return all.filter((i) => i.key === m[1]);
+    if ((m = jql.match(/^key in \(([^)]*)\)/))) { const ks = m[1].split(','); return all.filter((i) => ks.includes(i.key)); }
+    if ((m = jql.match(/^id in \(([^)]*)\)/))) { const ids = m[1].split(','); return all.filter((i) => ids.includes(i.id)); }
+    if ((m = jql.match(/^\(assignee = "([^"]+)" OR reporter = "\1" OR watcher = "\1"\) AND updated >= -(\d+)d/))) {
+      const id = m[1];
+      return all.filter((i) => i.assignee === id || i.reporter === id || (watchers.get(i.key) ?? []).includes(id))
+        .sort((a, b) => (b.updated > a.updated ? 1 : -1));
+    }
+    const linked = (i) => links.some((l) => l.inward === i.key || l.outward === i.key);
+    if ((m = jql.match(/^project = (\w+) AND issueLinkType is not EMPTY/))) return all.filter((i) => i.project === m[1] && linked(i) && !(/statusCategory != Done/.test(jql) && i.done));
+    if (/^issueLinkType is not EMPTY/.test(jql)) return all.filter(linked);
+    throw Object.assign(new Error(`mock JQL not supported: ${jql}`), { status: 400 });
+  }
+
+  const server = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    const data = body ? JSON.parse(body) : null;
+    const me = who(req);
+    const url = new URL(req.url, 'http://x');
+    const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(obj === undefined ? '' : JSON.stringify(obj)); };
+    const p = url.pathname;
+    log.push(`${req.method} ${p}`);
+    let m;
+    try {
+      if (p === '/rest/api/3/myself') return send(200, me);
+      if (p === '/rest/api/3/project/search') return send(200, { values: [...projects.values()] });
+      if (p === '/rest/api/3/project' && req.method === 'POST') {
+        projects.set(data.key, { key: data.key, name: data.name, id: String(10000 + projects.size) });
+        return send(201, { key: data.key });
+      }
+      if (p === '/rest/api/3/issue' && req.method === 'POST') {
+        const pk = data.fields.project.key;
+        if (!projects.has(pk)) return send(400, { errors: { project: 'no such project' } });
+        const n = [...issues.values()].filter((i) => i.project === pk).length + 1;
+        const i = { id: String(++seq), key: `${pk}-${n}`, project: pk, summary: data.fields.summary, duedate: data.fields.duedate,
+          assignee: data.fields.assignee?.accountId, reporter: me.accountId, updated: new Date(Date.now() - seq * 1000).toISOString() };
+        issues.set(i.key, i);
+        return send(201, { key: i.key, id: i.id });
+      }
+      if (p === '/rest/api/3/issueLink' && req.method === 'POST') {
+        // Deliberately the REVERSED convention, to exercise seed.mjs's direction check.
+        links.push({ id: String(++seq), type: data.type.name, inward: data.outwardIssue.key, outward: data.inwardIssue.key });
+        return send(201, {});
+      }
+      if ((m = p.match(/^\/rest\/api\/3\/issueLink\/(\w+)$/)) && req.method === 'DELETE') {
+        const at = links.findIndex((l) => l.id === m[1]);
+        if (at >= 0) links.splice(at, 1);
+        return send(204);
+      }
+      if ((m = p.match(/^\/rest\/api\/3\/issue\/([\w-]+)\/watchers$/))) {
+        if (req.method === 'POST') { const w = watchers.get(m[1]) ?? []; w.push(data); watchers.set(m[1], w); return send(204); }
+        return send(200, { watchers: (watchers.get(m[1]) ?? []).map((accountId) => ({ accountId })) });
+      }
+      if ((m = p.match(/^\/rest\/api\/3\/issue\/([\w-]+)\/comment$/))) {
+        if (req.method === 'POST') {
+          const list = comments.get(m[1]) ?? [];
+          const cid = String(++seq);
+          list.push({ id: cid, author: { ...me, accountType: 'atlassian' }, created: new Date().toISOString(), body: data.body });
+          comments.set(m[1], list);
+          // Like Jira's default, commenting makes you a watcher.
+          const w = watchers.get(m[1]) ?? [];
+          if (!w.includes(me.accountId)) { w.push(me.accountId); watchers.set(m[1], w); }
+          const iss = issues.get(m[1]);
+          if (iss) iss.updated = new Date().toISOString();
+          return send(201, { id: cid });
+        }
+        return send(200, { comments: comments.get(m[1]) ?? [] });
+      }
+      if ((m = p.match(/^\/rest\/api\/3\/issue\/([\w-]+)$/))) {
+        const i = issues.get(m[1]);
+        return i ? send(200, issueJson(i)) : send(404, {});
+      }
+      if (p === '/rest/api/3/search/jql' && req.method === 'POST') {
+        const found = matchJql(data.jql);
+        const start = data.nextPageToken ? Number(data.nextPageToken) : 0;
+        const size = data.maxResults ?? 50;
+        const page = found.slice(start, start + size);
+        const more = start + size < found.length;
+        return send(200, { issues: page.map(issueJson), isLast: !more, ...(more ? { nextPageToken: String(start + size) } : {}) });
+      }
+      send(404, { error: `mock has no ${req.method} ${p}` });
+    } catch (e) {
+      send(e.status ?? 500, { errorMessages: [e.message] });
+    }
+  });
+  return new Promise((resolve) => server.listen(0, () => resolve({
+    server, url: `http://127.0.0.1:${server.address().port}`,
+    state: { users, projects, issues, links, comments, watchers, log },
+  })));
+}

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Faultline</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="main" aria-busy="true">
+  <div id="sample-banner" class="banner" hidden>Sample org (Northwind Pay). This is demo data computed in your browser, not your Jira. Switch to "This space" for your own work.</div>
+  <header class="top">
+    <div class="left">
+      <div class="brand">Faultline</div>
+      <h1 id="headline">Mapping who depends on whom, and who talks to whom…</h1>
+      <div class="kpis">
+        <div><b id="cong">–</b><span>coordination congruence</span></div>
+        <div><b id="nfault" class="bad">–</b><span>open fault lines</span></div>
+        <div><b id="ndeps">–</b><span>dependencies analysed</span></div>
+      </div>
+      <p id="status" class="muted" role="status"></p>
+      <div class="row">
+        <div class="seg" role="group" aria-label="Data">
+          <button data-mode="real" aria-pressed="true">This space</button>
+          <button data-mode="sample" aria-pressed="false">Sample org</button>
+        </div>
+        <button id="refresh" class="btn subtle">Refresh</button>
+      </div>
+    </div>
+    <div class="right">
+      <div class="fig" id="mapfig"><svg id="map" role="img" aria-label="Two-layer team map: dependencies and conversations"></svg></div>
+      <div class="row">
+        <div class="seg" role="group" aria-label="Map layers">
+          <button data-layer="both" aria-pressed="true">Both layers</button>
+          <button data-layer="deps" aria-pressed="false">What blocks what</button>
+          <button data-layer="talk" aria-pressed="false">Who talks to whom</button>
+        </div>
+      </div>
+      <p class="legend"><span class="k fault"></span>dependency, owners not talking <span class="k ok"></span>dependency, covered <span class="k talk"></span>conversation volume</p>
+    </div>
+  </header>
+  <section>
+    <h2>Fault lines, riskiest first</h2>
+    <p class="muted">Risk blends how hard the dependency blocks, how soon it is due, priority, and how little the owners have talked in 90 days. An early-warning signal, not a forecast.</p>
+    <div id="faults"></div>
+  </section>
+  <section>
+    <h2>Team pairs</h2>
+    <div id="pairs"></div>
+    <details id="notes-wrap" hidden><summary>Partial data</summary><ul id="notes"></ul></details>
+  </section>
+  <footer class="muted">Faultline reads only what you can see. It reports on dependencies, never ranks people.</footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
