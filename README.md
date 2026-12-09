@@ -23,9 +23,9 @@ Dependency apps draw *what blocks what*. Faultline lays a second map on top, *wh
 | `scripts/setup.sh`, `scripts/inspect-site.mjs`, `seed/seed.mjs` | Demo-site setup, read-only site check, scenario seeding |
 | `test/` | 24 tests including a mock Jira REST server used for end-to-end seed, collect and bridge tests; `test/ui` runs the real space-page bundle in a browser |
 
-Checks run: `npm test` (24/24), Forge manifest validation, Forge client-side linter run offline (0 problems), esbuild compile of every function and UI entry point, space page in headless Chrome (real, sample and empty modes; no script errors).
+Checks run: `npm test` (24/24 on Node 26.13) and the esbuild bundle of the space page (`npm run build`, byte-identical to the committed `static/space-page/app.js`).
 
-Not yet done (needs your Atlassian login): `scripts/setup.sh` and `scripts/inspect-site.mjs` on your demo site, and a live check of the Teamwork Graph PR and meeting queries.
+Not yet done (needs your Atlassian login): `forge lint` (the CLI requires a login even to lint), `scripts/setup.sh` from the `login` step on, `scripts/inspect-site.mjs` on your demo site, and a live check of the Teamwork Graph queries.
 
 ## For judges (paste into the submission)
 
@@ -37,12 +37,17 @@ Not yet done (needs your Atlassian login): `scripts/setup.sh` and `scripts/inspe
 
 ## Run it
 
-Codegeist gives every participant a free demo site (Jira, Confluence, JSM, Rovo Enterprise, seeded demo data, 90 days). One script does the rest:
+`forge site provision` gives every developer a demo site (Jira, Confluence, JSM, Rovo, seeded demo data, 90 days). One script does the rest:
 
 ```bash
-./scripts/setup.sh   # installs the CLI, runs tests, forge login, forge site provision,
-                     # forge register, forge deploy, forge install --demo-site
+nvm install                 # once: the Node version in .nvmrc (the Forge CLI needs 22.23.4+, 24.22.1+ or 26.12.1+)
+./scripts/setup.sh          # deps, test, build, login, site, register, lint, deploy, install
+./scripts/setup.sh deploy   # or start at any step; each one is safe to re-run
 ```
+
+The Forge CLI is a dev dependency of this project (`@forge/cli`, pinned). Run other Forge commands as
+`npm run forge -- <command>` (for example `npm run forge -- tunnel`), never as a bare `forge`: on
+machines with Foundry installed, `forge` is the Solidity tool.
 
 Then, before seeding anything, see what Faultline finds in the seeded data. Judges' demo sites start from the same seed, so this is what they will see:
 
