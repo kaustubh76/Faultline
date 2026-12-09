@@ -16,7 +16,8 @@ modules:
   rovo:agent:
     - key: faultline-broker
       name: Faultline Broker
-      description: Finds cross-team dependencies where the people involved are not talking, explains why, and opens a bridge conversation.
+      description: Finds cross-team dependencies where the people involved are not
+        talking, explains why, and opens a bridge conversation.
       prompt: resource:assets;agent-prompt.md
       conversationStarters:
         - Where are our fault lines this sprint?
@@ -41,7 +42,8 @@ modules:
           title: Jira space key
           type: string
           required: false
-          description: Key of the Jira space to analyse, for example PAY. Leave empty for the current context.
+          description: Key of the Jira space to analyse, for example PAY. Leave empty for
+            the current context.
     - key: check-coordination
       name: Check coordination
       function: actions
@@ -141,4 +143,4 @@ permissions:
 app:
   runtime:
     name: nodejs26.x
-  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  id: ari:cloud:ecosystem::app/bc746c7d-ea02-4923-90db-b8e49ec83118

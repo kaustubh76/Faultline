@@ -25,7 +25,7 @@ Dependency apps draw *what blocks what*. Faultline lays a second map on top, *wh
 
 Checks run: `npm test` (24/24 on Node 26.13) and the esbuild bundle of the space page (`npm run build`, byte-identical to the committed `static/space-page/app.js`).
 
-Not yet done (needs your Atlassian login): `forge lint` (the CLI requires a login even to lint), `scripts/setup.sh` from the `login` step on, `scripts/inspect-site.mjs` on your demo site, and a live check of the Teamwork Graph queries.
+Live (9 Dec): registered, `forge lint` clean apart from the `app.rovo` warning, deployed to development and installed in Jira on the demo site. The Day-1 platform checks are recorded in `docs/verified.md`.
 
 ## For judges (paste into the submission)
 
@@ -37,7 +37,7 @@ Not yet done (needs your Atlassian login): `forge lint` (the CLI requires a logi
 
 ## Run it
 
-`forge site provision` gives every developer a demo site (Jira, Confluence, JSM, Rovo, seeded demo data, 90 days). One script does the rest:
+`forge site provision` gives every developer a demo site (Jira, Confluence, JSM, Rovo, seeded demo data, 90 days). `forge register` needs you to be in a Developer Space (`npm run forge -- developer-spaces create`, or the Developer console). One script does the rest:
 
 ```bash
 nvm install                 # once: the Node version in .nvmrc (the Forge CLI needs 22.23.4+, 24.22.1+ or 26.12.1+)

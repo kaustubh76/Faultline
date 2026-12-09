@@ -52,16 +52,22 @@ step_login()    { "$FORGE" whoami >/dev/null 2>&1 || "$FORGE" login; }
 step_site()     { "$FORGE" site provision; }           # creates or shows your demo site (90 days)
 step_register() {
   if grep -q "app/00000000-0000-0000-0000-000000000000" manifest.yml; then
-    "$FORGE" register Faultline                        # writes the real app id into manifest.yml
+    # Every new Forge app belongs to a Developer Space; `register` fails without one.
+    if [ "$("$FORGE" developer-spaces list --json 2>/dev/null | tr -d '[:space:]')" = "[]" ]; then
+      echo "You are not in a Developer Space yet. Create one, then re-run this step:" >&2
+      echo "  npm run forge -- developer-spaces create   (or: developer.atlassian.com > Developer console)" >&2
+      exit 1
+    fi
+    "$FORGE" register Faultline                        # pick your Developer Space; writes the real app id into manifest.yml
   else
     echo "Already registered: $(grep -o 'ari:cloud:ecosystem::app/[0-9a-f-]*' manifest.yml)"
   fi
 }
 step_lint()     { "$FORGE" lint; }
 step_deploy()   { "$FORGE" deploy --non-interactive -e development; }
-step_install()  {
-  "$FORGE" install --demo-site --product jira --confirm-scopes --non-interactive \
-    || "$FORGE" install --demo-site --product jira --upgrade --confirm-scopes --non-interactive
+step_install()  {                                       # the CLI needs -e in non-interactive mode
+  "$FORGE" install --demo-site --product jira --confirm-scopes -e development --non-interactive \
+    || "$FORGE" install --demo-site --product jira --upgrade --confirm-scopes -e development --non-interactive
 }
 
 index_of() {
