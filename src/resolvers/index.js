@@ -1,5 +1,6 @@
 import Resolver from '@forge/resolver';
 import { issueView, spaceView, openBridgeView, enqueue, checkProject } from '../service.js';
+import { probeResolver } from '../probe-backend.js';
 
 const resolver = new Resolver();
 
@@ -20,5 +21,9 @@ resolver.define('refresh', safe(async ({ context }) => {
 
 resolver.define('openBridge', safe(({ payload, context }) =>
   openBridgeView({ from: String(payload.from), to: String(payload.to), cloudId: context.cloudId })));
+
+// Day-1 probe (docs/verified.md): development only, deleted in Phase 2.
+resolver.define('probe', safe((req) =>
+  req.context.environmentType && req.context.environmentType !== 'DEVELOPMENT' ? { ok: false } : probeResolver(req)));
 
 export const handler = resolver.getDefinitions();

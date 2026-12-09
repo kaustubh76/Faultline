@@ -9,10 +9,12 @@ import { analyse } from '../engine/faultline.js';
 import { addComment } from '../data/jira.js';
 import { store } from '../data/cache.js';
 import { enqueue } from '../service.js';
+import { payloadShape } from '../probe-backend.js';
 
 export const RISK_TO_COMMENT = 70;
 
 export async function run(event) {
+  console.log(`FAULTLINE_PROBE_TRIGGER ${JSON.stringify(payloadShape(event))}`); // Day-1 probe, removed in Phase 2
   const link = event.issueLink ?? event;
   const src = String(link.sourceIssueId ?? '');
   const dst = String(link.destinationIssueId ?? '');

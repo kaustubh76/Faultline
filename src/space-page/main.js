@@ -6,6 +6,7 @@
 import { invoke, view, router, rovo, showFlag } from '@forge/bridge';
 import { analyse } from '../engine/faultline.js';
 import { demoSnapshot, DEMO_NOW } from '../engine/scenario.js';
+import { maybeProbe } from './probe.js';
 
 const AGENT = { type: 'forge', agentKey: 'faultline-broker', agentName: 'Faultline Broker' };
 const STATE = { gap: 'Not talking', 'agent-owned': 'Agent-owned', unowned: 'Unowned', 'via-broker': 'Only via a bridge' };
@@ -216,4 +217,4 @@ document.addEventListener('click', (e) => {
 new ResizeObserver(() => data && drawMap()).observe($('mapfig'));
 view.theme.enable().catch(() => {});
 rovo.isEnabled().then((on) => { rovoOn = !!on; if (data) renderFaults(); }).catch(() => {});
-load();
+load().then(maybeProbe); // the probe runs in development builds only

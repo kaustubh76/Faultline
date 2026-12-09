@@ -17,7 +17,9 @@ export const invoke = async (name, payload) => {
   if (name === 'openBridge') return { ok: true, bridge: { ...payload, status: 'open' } };
   return { ok: true };
 };
-export const view = { theme: { enable: async () => {} } };
+export const view = { theme: { enable: async () => {} }, getContext: async () => ({ environmentType: 'PRODUCTION' }) };
+export const requestJira = async () => new Response('{}', { status: 200 });
+export const requestTeamworkGraph = async () => ({ data: null });
 export const router = { navigate: async (u) => calls.push(['router.navigate', u]) };
 export const rovo = { isEnabled: async () => true, open: async (p) => calls.push(['rovo.open', p]) };
 export const showFlag = (f) => { calls.push(['flag', f.title]); return { close: async () => {} }; };

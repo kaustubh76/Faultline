@@ -7,10 +7,19 @@ import { forgeClient } from '../data/client.js';
 import { collect, BUDGETS } from '../data/collect.js';
 import { analyse, whoToTalkTo } from '../engine/faultline.js';
 import { spaceView, openBridgeView, checkKey, checkProject } from '../service.js';
+import { payloadShape } from '../probe-backend.js';
 
 const pct = (x) => `${Math.round(x * 100)}%`;
 
+// Day-1 probe (docs/verified.md): logs the payload shape and how long each action took. Removed in Phase 3.
 export async function handler(payload) {
+  const started = Date.now();
+  const result = await handle(payload);
+  console.log(`FAULTLINE_PROBE_ACTION ${JSON.stringify({ ...payloadShape(payload), ms: Date.now() - started, error: result?.error ? String(result.error).slice(0, 200) : undefined })}`);
+  return result;
+}
+
+async function handle(payload) {
   const ctx = payload.context ?? {};
   const action = ctx.actionKey ?? payload.actionKey ?? inferAction(payload);
   const cloudId = ctx.cloudId;
