@@ -14,7 +14,7 @@ import { bridgeJiraClient } from './jira-client.js';
 import { collect, BUDGETS } from '../data/collect.js';
 import { analyse } from '../engine/faultline.js';
 
-const ONCE = 'faultline-probe-v1';
+const ONCE = 'faultline-probe-v2';
 const now = () => Math.round(performance.now());
 const errText = (e) => String(e?.message ?? e).slice(0, 300);
 
@@ -28,7 +28,6 @@ export async function maybeProbe() {
   if (ctx?.environmentType !== 'DEVELOPMENT') return;
   try {
     if (sessionStorage.getItem(ONCE)) return;
-    sessionStorage.setItem(ONCE, String(Date.now()));
   } catch { /* storage blocked: probe anyway */ }
   let report;
   try {
@@ -36,7 +35,9 @@ export async function maybeProbe() {
   } catch (e) {
     report = { fatal: errText(e) };
   }
-  await invoke('probe', report).catch(() => {});
+  // Mark it done only once the report reached the backend, so a failed run is retried.
+  const res = await invoke('probe', report).catch(() => null);
+  if (res?.ok) try { sessionStorage.setItem(ONCE, String(Date.now())); } catch { /* ignore */ }
 }
 
 async function timed(fn) {

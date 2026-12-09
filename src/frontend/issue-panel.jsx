@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import ForgeReconciler, { Box, Stack, Inline, Text, Heading, Button, Lozenge, SectionMessage, Spinner, Strong } from '@forge/react';
+import ForgeReconcilerModule, { Box, Stack, Inline, Text, Heading, Button, Lozenge, SectionMessage, Spinner, Strong } from '@forge/react';
 import { invoke } from '@forge/bridge';
+
+// @forge/react is CommonJS; in this ES-module app its default import can be the exports object.
+const ForgeReconciler = ForgeReconcilerModule.default ?? ForgeReconcilerModule;
 
 const appearance = (risk) => (risk >= 70 ? 'removed' : risk >= 35 ? 'moved' : 'success');
 const STATE = { gap: 'Not talking', 'agent-owned': 'Agent-owned', unowned: 'Unowned', 'via-broker': 'Via a bridge' };

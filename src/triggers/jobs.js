@@ -1,5 +1,7 @@
 /** Background work: the queue consumer (big budget) and the hourly scheduled job. */
-import Resolver from '@forge/resolver';
+import ResolverModule from '@forge/resolver';
+// @forge/resolver is CommonJS; in this ES-module app its default import can be the exports object.
+const Resolver = ResolverModule.default ?? ResolverModule;
 import { recomputeSpace, activeSpaces, enqueue, checkBridges } from '../service.js';
 
 /** Queue consumer (declared with resolver + method): full recompute of one space. */

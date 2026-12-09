@@ -14,8 +14,9 @@ const pct = (x) => `${Math.round(x * 100)}%`;
 // Day-1 probe (docs/verified.md): logs the payload shape and how long each action took. Removed in Phase 3.
 export async function handler(payload) {
   const started = Date.now();
+  console.log(`FAULTLINE_PROBE_ACTION_START ${JSON.stringify(payloadShape(payload))}`);
   const result = await handle(payload);
-  console.log(`FAULTLINE_PROBE_ACTION ${JSON.stringify({ ...payloadShape(payload), ms: Date.now() - started, error: result?.error ? String(result.error).slice(0, 200) : undefined })}`);
+  console.log(`FAULTLINE_PROBE_ACTION_END ${JSON.stringify({ moduleKey: payload?.context?.moduleKey, ms: Date.now() - started, error: result?.error ? String(result.error).slice(0, 200) : undefined })}`);
   return result;
 }
 

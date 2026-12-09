@@ -1,4 +1,6 @@
-import Resolver from '@forge/resolver';
+import ResolverModule from '@forge/resolver';
+// @forge/resolver is CommonJS; in this ES-module app its default import can be the exports object.
+const Resolver = ResolverModule.default ?? ResolverModule;
 import { issueView, spaceView, openBridgeView, enqueue, checkProject } from '../service.js';
 import { probeResolver } from '../probe-backend.js';
 
