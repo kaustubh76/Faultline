@@ -16,7 +16,8 @@
     "forge": "forge",
     "lint": "forge lint",
     "deploy": "npm run build && forge deploy --non-interactive -e development",
-    "demo": "node demo/build.mjs"
+    "demo": "node demo/build.mjs",
+    "demo:deploy": "node demo/build.mjs && vercel deploy demo/dist --prod --yes"
   },
   "dependencies": {
     "@forge/api": "^8.6.0",

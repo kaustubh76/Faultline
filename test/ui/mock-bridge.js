@@ -1,18 +1,44 @@
 // Stand-in for @forge/bridge in a plain browser: serves real engine + summary output.
+// The URL hash picks a mode: #empty, #slow, #error, #reject, #messy, #boom (see run.mjs).
 import { analyse } from '../../src/engine/faultline.js';
 import { demoSnapshot, DEMO_NOW } from '../../src/engine/scenario.js';
 import { summarise } from '../../src/summary.js';
 
 const calls = (window.__calls = []);
-const empty = location.hash === '#empty';
+const mode = location.hash.slice(1);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const EVIL = '<img src=x onerror="window.__pwned=1">';
+
+/** Real-shaped data with the awkward parts real sites have: 12 spaces, unassigned work, no due dates, HTML in names. */
+function messySnapshot() {
+  const snap = demoSnapshot();
+  const extra = Array.from({ length: 7 }, (_, i) => ({ id: `x${i}`, name: i === 0 ? `Team ${EVIL}` : `Space ${i} & "Co"` }));
+  const teams = [...snap.teams, ...extra];
+  const people = [...snap.people, ...extra.map((t, i) => ({ id: `p${i}`, name: i === 0 ? `Dev ${EVIL}` : `Person ${i}`, kind: 'human', teams: [t.id] }))];
+  const workItems = [...snap.workItems, ...extra.map((t, i) => ({
+    key: `X${i}-1`, summary: `Work ${EVIL}`, assignee: i % 3 === 0 ? null : `p${i}`, team: t.id,
+    dueDate: i % 2 ? null : '2026-12-20', priority: i % 2 ? undefined : 'High', status: 'In Progress',
+  }))];
+  const links = [...snap.links, ...extra.map((t, i) => ({ from: `X${i}-1`, to: i ? `X${i - 1}-1` : 'PAY-142', type: 'blocks' }))];
+  return { ...snap, teams, people, workItems, links };
+}
+
+function realView(snap) {
+  // Real-data path: names come from Atlassian Teams; computed 20 minutes ago, cached.
+  const v = summarise(snap, analyse(snap, { now: DEMO_NOW }), ['Talk map covers the first 25 of 31 owners.']);
+  return { ...v, computedAt: new Date(Date.now() - 20 * 60000).toISOString(), cached: true, bridges: [{ from: 'IDN-80', to: 'MOB-35', status: 'nudged', openedAt: '2026-12-04T10:00:00Z' }] };
+}
+
 export const invoke = async (name, payload) => {
   calls.push([name, payload]);
   if (name === 'projectFaults') {
-    if (empty) return { congruence: 1, requirements: 0, faultLines: [], covered: [], teamMatrix: [], notes: [], computedAt: new Date().toISOString(), bridges: [] };
-    const snap = demoSnapshot();
-    // Real-data path: names come from Atlassian Teams; computed 20 minutes ago, cached.
-    const v = summarise(snap, analyse(snap, { now: DEMO_NOW }), ['Talk map covers the first 25 of 31 owners.']);
-    return { ...v, computedAt: new Date(Date.now() - 20 * 60000).toISOString(), cached: true, bridges: [{ from: 'IDN-80', to: 'MOB-35', status: 'nudged', openedAt: '2026-12-04T10:00:00Z' }] };
+    if (mode === 'empty') return { congruence: 1, requirements: 0, faultLines: [], covered: [], teamMatrix: [], notes: [], computedAt: new Date().toISOString(), bridges: [] };
+    if (mode === 'slow') { await wait(3000); return realView(demoSnapshot()); }
+    if (mode === 'error') return { error: 'Jira 403 on /rest/api/3/search/jql', status: 403 };
+    if (mode === 'reject') throw new Error('Invocation failed: network');
+    if (mode === 'messy') return realView(messySnapshot());
+    if (mode === 'boom') return { ...realView(demoSnapshot()), teamMatrix: null };
+    return realView(demoSnapshot());
   }
   if (name === 'openBridge') return { ok: true, bridge: { ...payload, status: 'open' } };
   return { ok: true };

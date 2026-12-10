@@ -43,3 +43,19 @@ test('names are escaped and an empty org says so', () => {
   assert.match(renderMap({ teamMatrix: [] }), /No cross-team dependencies/);
   assert.match(edgeLabel({ names: ['A', 'B'], required: 2, links: 2, coverage: 0.25, gap: 'fault' }), /2 dependencies, 25% covered by conversation. A fault line./);
 });
+
+test('ten teams fit without their circles overlapping, at full and phone width', () => {
+  const names = ['Payments', 'Identity', 'Platform', 'Mobile', 'Data & Risk', 'Space 1 & "Co"', 'Space 2', 'Space 3', 'Space 4', 'Space 5'];
+  const teamMatrix = names.map((n, i) => ({ teams: [`t${i}`, `t${(i + 1) % 10}`], names: [n, names[(i + 1) % 10]], required: 1, actual: 0, links: 1, forward: 1, coverage: 0, gap: 'fault' }));
+  for (const [width, height] of [[600, 360], [380, 300]]) {
+    const svg = renderMap({ teamMatrix }, { width, height });
+    const circles = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"/g)].map((m) => m.slice(1).map(Number));
+    assert.equal(circles.length, 10);
+    for (let i = 0; i < 10; i++) for (let j = i + 1; j < 10; j++) {
+      const [x1, y1, r] = circles[i];
+      const [x2, y2] = circles[j];
+      assert.ok(Math.hypot(x1 - x2, y1 - y2) >= 2 * r, `${width}px: circles ${i} and ${j} overlap`);
+    }
+    for (const [x, y, r] of circles) assert.ok(x - r >= 0 && x + r <= width && y - r >= 0 && y + r <= height, `${width}px: a circle leaves the figure`);
+  }
+});

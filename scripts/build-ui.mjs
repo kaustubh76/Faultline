@@ -1,7 +1,12 @@
 // Bundles the Custom UI space page (bridge + engine) into static/space-page/app.js.
 import { build } from 'esbuild';
-await build({
+import fs from 'node:fs';
+import { define, stamp } from './stamp.mjs';
+
+const { outputFiles } = await build({
   entryPoints: ['src/space-page/main.js'], bundle: true, format: 'iife', platform: 'browser',
-  target: 'es2020', minify: true, outfile: 'static/space-page/app.js', logLevel: 'warning',
+  target: 'es2020', minify: true, write: false, define, logLevel: 'warning', outfile: 'static/space-page/app.js',
 });
-console.log('static/space-page/app.js built');
+const { id, code } = stamp(outputFiles[0].text);
+fs.writeFileSync('static/space-page/app.js', code);
+console.log(`static/space-page/app.js built (build ${id})`);

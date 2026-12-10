@@ -43,20 +43,30 @@ export function cellInFocus(c, focus) {
   return true;
 }
 
-/** Places n nodes on a circle (two sit side by side, one in the middle). */
+/** Places n nodes on an ellipse that fills the figure (two sit side by side, one in the middle). */
 function layout(teams, W, H, nr) {
   const cx = W / 2;
   const cy = H / 2;
   const pos = new Map();
   if (teams.length === 1) { pos.set(teams[0].id, [cx, cy]); return pos; }
   // Labels can be wider than their circle, so narrow maps keep the ring further from the edge.
-  const R = Math.max(40, Math.min(W / 2, H / 2) - nr - (W < 460 ? 30 : 16));
+  const pad = W < 460 ? 30 : 16;
+  const Ry = Math.max(40, H / 2 - nr - pad);
+  const Rx = Math.max(Ry, Math.min(W / 2 - nr - pad, Ry * 1.6));
   const start = teams.length === 2 ? Math.PI : -Math.PI / 2;
   teams.forEach((t, i) => {
     const a = start + (i * 2 * Math.PI) / teams.length;
-    pos.set(t.id, [cx + R * Math.cos(a), cy + R * Math.sin(a)]);
+    pos.set(t.id, [cx + Rx * Math.cos(a), cy + Ry * Math.sin(a)]);
   });
   return pos;
+}
+
+/** The closest two node centres, so circles can shrink until neighbours stop overlapping. */
+function closest(pos) {
+  const p = [...pos.values()];
+  let d = Infinity;
+  for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) d = Math.min(d, Math.hypot(p[i][0] - p[j][0], p[i][1] - p[j][1]));
+  return d;
 }
 
 /** A curved path between two node centres, trimmed to the node edges so arrows stay visible. */
@@ -91,8 +101,11 @@ export function renderMap(view, { layer = 'both', focus = null, width = 600, hei
   if (!teams.length) {
     return `<text x="${r1(W / 2)}" y="${r1(H / 2)}" text-anchor="middle" class="maptext">No cross-team dependencies to map yet.</text>`;
   }
-  const nr = W < 460 ? 32 : 40;
-  const pos = layout(teams, W, H, nr);
+  let nr = W < 460 ? 32 : 40;
+  let pos = layout(teams, W, H, nr);
+  while (nr > 22 && closest(pos) < 2 * nr + 8) pos = layout(teams, W, H, (nr -= 2));
+  const size = nr >= 40 ? '' : nr >= 30 ? ' sm' : ' xs';
+  const maxName = nr >= 40 ? 13 : nr >= 30 ? 11 : 9;
   const shown = cells.filter((c) => pos.has(c.teams[0]) && pos.has(c.teams[1]));
   const near = new Set(focus?.pair ? focus.pair.split('|') : focus?.team ? [focus.team] : []);
   if (focus?.team) for (const c of shown) if (c.teams.includes(focus.team) && (c.required || c.actual >= 0.5)) c.teams.forEach((t) => near.add(t));
@@ -126,11 +139,11 @@ export function renderMap(view, { layer = 'both', focus = null, width = 600, hei
     const faults = shown.filter((c) => c.teams.includes(t.id) && c.gap === 'fault').length;
     const sel = focus?.team === t.id;
     const faded = near.size && !near.has(t.id) ? ' dim' : '';
-    const name = t.name.length > 13 ? `${t.name.slice(0, 12)}…` : t.name;
+    const name = t.name.length > maxName ? `${t.name.slice(0, maxName - 1)}…` : t.name;
     nodes += `<g class="team${sel ? ' sel' : ''}${faded}" data-team="${esc(t.id)}" tabindex="0" role="button" aria-pressed="${sel}" aria-label="${esc(t.name)}: ${plural(faults, 'fault line')}. ${sel ? 'Show all teams.' : 'Show only this team.'}">`
       + `<circle cx="${r1(x)}" cy="${r1(y)}" r="${nr}" class="node"/>`
-      + `<text x="${r1(x)}" y="${r1(y - 1)}" text-anchor="middle" class="nodelabel${nr < 40 ? ' sm' : ''}">${esc(name)}</text>`
-      + `<text x="${r1(x)}" y="${r1(y + 13)}" text-anchor="middle" class="nodesub${faults ? ' bad' : ''}">${faults ? plural(faults, 'fault') : 'no faults'}</text></g>`;
+      + `<text x="${r1(x)}" y="${r1(y - 1)}" text-anchor="middle" class="nodelabel${size}">${esc(name)}</text>`
+      + `<text x="${r1(x)}" y="${r1(y + (nr < 30 ? 11 : 13))}" text-anchor="middle" class="nodesub${size}${faults ? ' bad' : ''}">${faults ? plural(faults, 'fault') : 'no faults'}</text></g>`;
   }
   return DEFS + talk + deps + hits + nodes;
 }

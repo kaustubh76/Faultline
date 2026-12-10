@@ -44,7 +44,7 @@ export async function issueView({ key, cloudId }) {
   const deps = result.requirements.filter((r) => r.from === key || r.to === key);
   const bridges = await Promise.all(deps.map((r) => store.get(bridgeKey(r.from, r.to))));
   return {
-    ...summarise(snapshot, { ...result, faultLines: mine }, [...notes, ...twg.notes]),
+    ...summarise(snapshot, { ...result, faultLines: mine }, [...new Set([...notes, ...twg.notes])]),
     key,
     dependencies: deps.length,
     bridges: bridges.filter(Boolean).map((b) => ({ from: b.from, to: b.to, status: b.status, openedAt: b.openedAt, connectedAt: b.connectedAt ?? null })),
@@ -64,7 +64,7 @@ export async function spaceView({ projectKey, cloudId, force = false }) {
   const twg = enricher(cloudId);
   const jql = `project = ${projectKey} AND issueLinkType is not EMPTY AND statusCategory != Done ORDER BY duedate ASC`;
   const { snapshot, notes, stats } = await collect({ client: forgeClient('user'), jql, twg, budget: BUDGETS.page });
-  const view = summarise(snapshot, analyse(snapshot), [...notes, ...twg.notes], { stats, source: 'live' });
+  const view = summarise(snapshot, analyse(snapshot), [...new Set([...notes, ...twg.notes])], { stats, source: 'live' });
   await store.set(spaceKey(projectKey), view).catch(() => {});
   if (notes.length) await enqueue(projectKey); // the background job has a bigger budget
   return { ...view, cached: false, bridges: await openBridgesFor(view) };

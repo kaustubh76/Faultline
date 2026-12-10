@@ -1,6 +1,7 @@
-// Clicks through the space page (real, sample and empty modes) and the demo site in headless
-// Chrome, fails on any console error, and saves screenshots to test/ui/out/.
+// Clicks through the space page (real, sample, empty and failure modes) and the demo site in
+// headless Chrome, fails on any unexpected console error, and saves screenshots to test/ui/out/.
 // Run with: npm run test:ui
+// Against the deployed public demo only: node test/ui/run.mjs --demo-url https://…
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -10,6 +11,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.join(here, 'out');
 const SITE = pathToFileURL(path.join(out, 'site', 'index.html')).href;
 const DEMO = path.resolve(here, '../../demo/dist/index.html');
+const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };
+const DEMO_URL = arg('--demo-url');
+const demoTarget = DEMO_URL ?? (fs.existsSync(DEMO) ? pathToFileURL(DEMO).href : null);
+const demoShot = DEMO_URL ? 'demo-live' : 'demo';
 
 const b = await launch({ ignore: [/fonts\.(googleapis|gstatic)\.com/] });
 const shots = [];
@@ -22,6 +27,15 @@ const every = (sel, fn) => b.evaluate(`(() => { const els = [...document.querySe
 const setValue = (sel, v, ev = 'change') => b.evaluate(`(() => { const el = document.querySelector(${q(sel)}); if ('checked' in el && typeof ${q(v)} === 'boolean') el.checked = ${q(v)}; else el.value = ${q(v)}; el.dispatchEvent(new Event(${q(ev)}, { bubbles: true })); return true; })()`);
 const noOverflow = async (w) => ok(await b.evaluate('document.documentElement.scrollWidth') <= w, `page is wider than ${w}px`);
 const shot = async (name) => shots.push(await b.screenshot(path.join(out, name)));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const callsOf = (name) => b.evaluate(`window.__calls.filter((c) => c[0] === ${q(name)}).length`);
+/** Runs fn; the page's own "Faultline …" error logs since `from` are expected, anything else is not. */
+async function expectErrors(from, fn) {
+  const n = from;
+  await fn();
+  const extra = b.errors.splice(n);
+  ok(extra.every((e) => /^Faultline /.test(e)), `unexpected console errors: ${extra.join(' | ')}`);
+}
 
 async function step(name, fn) {
   try { await fn(); console.log(`✔ ${name}`); } catch (e) { failed++; console.log(`✖ ${name}\n    ${e.message.split('\n')[0]}`); }
@@ -32,6 +46,7 @@ async function goto(url, opts) {
 }
 
 try {
+  if (!DEMO_URL) {
   // ---------------- This space (real data through the stand-in bridge) ----------------
   await goto(SITE);
   await step('real mode: score, map with arrows, fault lines', async () => {
@@ -39,6 +54,7 @@ try {
     ok(/%$/.test(await text('#cong')), 'congruence is shown');
     ok(await count('#map g.team') === 5, 'five teams on the map');
     ok(await count('#map path.dep[marker-end], #map path.dep[marker-start]') > 0, 'dependency lines have arrows');
+    ok(/^Build [0-9a-f]{7}$/.test(await text('#build')), `footer build stamp: ${await text('#build')}`);
   });
   await step('clicking a team shows only its fault lines and fades the rest of the map', async () => {
     await b.click('#map g[data-team="idn"]');
@@ -173,9 +189,74 @@ try {
     await b.waitFor('!document.getElementById("sample-banner").hidden');
   });
 
+  // ---------------- Slow loads, failures and odd data ----------------
+  await goto(`${SITE}#slow`);
+  await step('switching to Sample org while "This space" loads: the late answer is dropped', async () => {
+    await b.waitFor('document.getElementById("status").textContent.startsWith("Reading")');
+    await b.click('[data-mode="sample"]');
+    await b.waitFor('!document.getElementById("playground").hidden');
+    await sleep(3500);
+    ok(!(await b.evaluate('document.getElementById("sample-banner").hidden')), 'still the sample org');
+    ok((await text('#status')).startsWith('Sample data'), `status: ${await text('#status')}`);
+    ok(await count('#faults .empty') === 0, 'no error card');
+  });
+  await step('switching back to "This space" clears the sample map while it loads', async () => {
+    await b.click('[data-mode="real"]');
+    ok(await count('#map g.team') === 0, 'no sample map left on screen');
+    ok(await b.evaluate('document.getElementById("playground").hidden'), 'no playground');
+    await b.waitFor('document.querySelector("#faults .fl")', 6000);
+    ok(await count('#map g.team') === 5, 'the real map arrives');
+  });
+
+  await goto(`${SITE}#error`);
+  await step('a resolver error: plain message, Try again, and the sample org', async () => {
+    await b.waitFor('document.querySelector("#faults .empty.err")');
+    ok((await text('#faults')).includes("didn't let Faultline read"), await text('#faults'));
+    ok(await count('#map g.team') === 0 && await text('#cong') === '–', 'nothing stale on screen');
+    const n = await callsOf('projectFaults');
+    await b.click('#retry');
+    await b.waitFor(`window.__calls.filter((c) => c[0] === "projectFaults").length === ${n + 1}`);
+    await b.waitFor('document.querySelector("#faults .empty.err")');
+    ok(await callsOf('clientError') === 0, 'the backend already logged it; the page does not report it twice');
+    await shot('error-1280.png');
+    await b.click('#try-sample');
+    await b.waitFor('!document.getElementById("sample-banner").hidden');
+  });
+
+  let from = b.errors.length;
+  await goto(`${SITE}#reject`);
+  await step('a failed call is reported to the app logs, with the build', () => expectErrors(from, async () => {
+    await b.waitFor('document.querySelector("#faults .empty.err")');
+    await b.waitFor('window.__calls.some((c) => c[0] === "clientError")');
+    const c = await b.evaluate('window.__calls.find((c) => c[0] === "clientError")[1]');
+    ok(c.where === 'load' && c.mode === 'real' && /^[0-9a-f]{7}$/.test(c.build), JSON.stringify(c));
+    ok(await count('#retry') === 1, 'Try again');
+  }));
+
+  from = b.errors.length;
+  await goto(`${SITE}#boom`);
+  await step('data that breaks the drawing shows the error card, not half a page', () => expectErrors(from, async () => {
+    await b.waitFor('document.querySelector("#faults .empty.err")');
+    await b.waitFor('window.__calls.some((c) => c[0] === "clientError" && c[1].where === "render")');
+    ok(await count('#map g.team') === 0, 'no half-drawn map');
+  }));
+
+  await goto(`${SITE}#messy`);
+  await step('messy real data: 12 spaces, unassigned work, missing dates, HTML in names', async () => {
+    await b.waitFor('document.querySelector("#faults .fl")');
+    ok(await count('#map g.team') <= 10, `${await count('#map g.team')} teams on the map`);
+    await b.evaluate('[...document.querySelectorAll("[data-toggle]")].map((x) => x.dataset.toggle).forEach((k) => document.querySelector(`[data-toggle="${CSS.escape(k)}"]`)?.click())');
+    await setValue('#show-covered', true);
+    ok(await count('#faults .detail') > 0, 'details open');
+    ok(!(await b.evaluate('window.__pwned === 1 || !!document.querySelector("#main img")')), 'names are escaped');
+    ok(await count('#faults .empty.err') === 0 && await callsOf('clientError') === 0, 'no error');
+    await shot('messy-1280.png');
+  });
+  }
+
   // ---------------- Demo site ----------------
-  if (fs.existsSync(DEMO)) {
-    await goto(pathToFileURL(DEMO).href);
+  if (demoTarget) {
+    await goto(demoTarget);
     await step('demo: the page runs the same app in sample mode', async () => {
       await b.waitFor('document.querySelector("#faults .fl")');
       ok(await count('#map g.team') === 5, 'five teams');
@@ -194,15 +275,21 @@ try {
       await b.waitFor('document.querySelectorAll("#chat .bubble").length >= 2');
       ok((await text('#chat')).includes('Congruence'), 'an answer with the score');
     });
-    await step('demo: no PR, meeting or shared-page claims', async () => {
+    await step('demo: no PR, meeting, shared-page or not-yet-true privacy claims', async () => {
       const body = await b.evaluate('document.body.innerText');
       ok(!/PR review|meetings?\b|co-edited|shared pages?/i.test(body), 'claim found');
+      ok(!/reads only what/i.test(body), 'the "reads only what you can see" claim waits for WP3');
     });
-    await step('screenshot: demo, 1280 px and 400 px', async () => {
-      await shot('demo-1280.png');
+    await step('demo: noindex until submission, and a build stamp', async () => {
+      ok(await count('meta[name="robots"][content="noindex"]') === 1, 'noindex');
+      ok(/^Build [0-9a-f]{7}$/.test(await text('#build')), `build: ${await text('#build')}`);
+      console.log(`    demo ${await text('#build')}`);
+    });
+    await step(`screenshot: ${demoShot}, 1280 px and 400 px`, async () => {
+      await shot(`${demoShot}-1280.png`);
       await b.resize(400);
       await noOverflow(400);
-      await shot('demo-400.png');
+      await shot(`${demoShot}-400.png`);
     });
   } else {
     console.log('- demo skipped: run "npm run demo" first');

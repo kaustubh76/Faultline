@@ -90,7 +90,11 @@ export async function launch({ ignore = [] } = {}) {
     key: (key, sel = null) => evaluate(`(() => { const el = ${sel ? `document.querySelector(${q(sel)})` : 'document.activeElement || document.body'}; el.focus?.(); el.dispatchEvent(new KeyboardEvent('keydown', { key: ${q(key)}, bubbles: true })); return true; })()`),
     /** Moves the real mouse to the middle of an SVG path, so hover handlers run as for a user. */
     async hoverPath(sel) {
-      const pt = await evaluate(`(() => { const p = document.querySelector(${q(sel)}); const svg = p.ownerSVGElement.getBoundingClientRect(); const m = p.getPointAtLength(p.getTotalLength() / 2); return { x: svg.left + m.x, y: svg.top + m.y }; })()`);
+      // The first point along the line (from its middle outwards) where it is the topmost element:
+      // where two lines cross, the one drawn later gets the mouse, as it would for a person.
+      const pt = await evaluate(`(() => { const p = document.querySelector(${q(sel)}); const svg = p.ownerSVGElement.getBoundingClientRect(); const L = p.getTotalLength();
+        for (const f of [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75]) { const m = p.getPointAtLength(L * f); const x = svg.left + m.x; const y = svg.top + m.y; if (document.elementFromPoint(x, y) === p) return { x, y }; }
+        const m = p.getPointAtLength(L / 2); return { x: svg.left + m.x, y: svg.top + m.y }; })()`);
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: pt.x, y: pt.y });
       await sleep(60);
     },

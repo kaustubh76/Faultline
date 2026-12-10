@@ -13,9 +13,13 @@ import { renderMap, cellKey, cellInFocus } from '../ui/map.js';
 import { renderRow, renderHealedRow, renderCoveredRow } from '../ui/detail.js';
 import { esc, pct, ago, keyOf, inFocus, OPEN_RISK, HIGH_RISK } from '../ui/format.js';
 import * as pg from '../ui/playground.js';
+import { withTimeout } from '../data/timeout.js';
 
 const AGENT = { type: 'forge', agentKey: 'faultline-broker', agentName: 'Faultline Broker' };
 const EMBED = document.body.dataset.embed ?? null;
+/* global __FAULTLINE_BUILD__ */
+const BUILD = typeof __FAULTLINE_BUILD__ === 'string' ? __FAULTLINE_BUILD__ : 'local';
+const LOAD_MS = 30000; // Forge stops a resolver at 25 s; this is the page's own safety net
 
 const $ = (id) => document.getElementById(id);
 const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -38,35 +42,102 @@ let epoch = 0;            // bumps on reset and mode switch, so pending sample r
 let rovoOn = false;
 let shownCong = null;
 let ticker = null;
+let loadSeq = 0;          // each load gets a number; a late answer for an older load is dropped
 
 // ---------- loading ----------
 
 function loading() {
   const t0 = Date.now();
-  const say = () => { $('status').textContent = `Reading the work map and the talk map… ${Math.round((Date.now() - t0) / 1000)} s`; };
+  const say = () => {
+    const s = Math.round((Date.now() - t0) / 1000);
+    $('status').textContent = `Reading the work map and the talk map… ${s} s${s >= 12 ? ' (a big space can take up to 30 s)' : ''}`;
+  };
   say();
   clearInterval(ticker);
   ticker = setInterval(say, 1000);
+  if (!data) {
+    // Nothing from this mode on screen yet: don't leave the other mode's map and numbers up.
+    setCong(null);
+    for (const id of ['nfault', 'ndeps']) $(id).textContent = '–';
+    $('headline').textContent = 'Mapping who depends on whom, and who talks to whom…';
+    $('map').innerHTML = '';
+    $('pairs').innerHTML = '';
+    $('playground').hidden = true;
+    $('sample-banner').hidden = true;
+  }
   $('faults').innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
 }
 
 async function load(force = false) {
+  const mine = ++loadSeq;
+  const mode = ui.mode;
+  const keep = force && data && !data.sample ? data : null; // a failed Refresh keeps what was shown
   $('main').setAttribute('aria-busy', 'true');
   try {
-    if (ui.mode === 'sample') data = pg.sampleView(sample);
+    let next;
+    if (mode === 'sample') next = pg.sampleView(sample);
     else {
       loading();
-      data = await invoke('projectFaults', { force });
-      if (!data || data.error) throw new Error(data?.error ?? 'No answer from Faultline.');
+      next = await withTimeout(invoke('projectFaults', { force }), LOAD_MS, 'Reading this space');
+      if (!next || next.error) {
+        throw Object.assign(new Error(next?.error ?? 'No answer from Faultline.'), { status: next?.status, timeout: !!next?.timeout, logged: !!next?.error });
+      }
     }
+    if (mine !== loadSeq) return; // you switched mode or reloaded meanwhile
+    data = next;
     render();
   } catch (e) {
-    $('status').textContent = '';
-    $('faults').innerHTML = `<div class="empty"><b>Couldn't load Faultline.</b><p>${esc(e.message)}</p><button class="btn" id="try-sample">See it on the sample org</button></div>`;
+    if (mine !== loadSeq) return;
+    if (!e.logged) report(e, 'load');
+    if (keep) {
+      data = keep;
+      render();
+      showFlag({ id: 'refresh-failed', title: "Couldn't refresh", description: failText(e), type: 'warning', isAutoDismiss: true });
+    } else showError(e);
   } finally {
-    clearInterval(ticker);
-    $('main').setAttribute('aria-busy', 'false');
+    if (mine === loadSeq) {
+      clearInterval(ticker);
+      $('main').setAttribute('aria-busy', 'false');
+    }
   }
+}
+
+// ---------- failures ----------
+
+function failText(e) {
+  if (e?.timeout) return 'Faultline took too long to read this space. Big spaces sometimes do on the first visit; trying again usually works.';
+  if (e?.status === 401 || e?.status === 403) return "Jira didn't let Faultline read some of this space's work items with your permissions.";
+  if (e?.status === 429) return 'Jira asked Faultline to slow down. Wait a minute, then try again.';
+  return e?.message || 'Something went wrong.';
+}
+
+/** Clears whatever was on screen and explains the failure, with a way forward. */
+function showError(e) {
+  data = null;
+  clearInterval(ticker);
+  hideTip();
+  setCong(null);
+  for (const id of ['nfault', 'ndeps']) $(id).textContent = '–';
+  $('headline').textContent = ui.mode === 'sample' ? "The sample org couldn't be drawn." : "Faultline couldn't read this space.";
+  $('status').textContent = '';
+  $('map').innerHTML = '';
+  $('pairs').innerHTML = '';
+  $('notes-wrap').hidden = true;
+  $('playground').hidden = true;
+  $('sample-banner').hidden = true;
+  $('focus-chip').innerHTML = '';
+  const second = ui.mode === 'sample' || EMBED ? '' : '<button class="btn subtle" id="try-sample">See it on the sample org</button>';
+  $('faults').innerHTML = `<div class="empty err" role="alert"><b>Couldn't load Faultline.</b><p>${esc(failText(e))}</p><div class="row"><button class="btn" id="retry">${ui.mode === 'sample' ? 'Start the sample again' : 'Try again'}</button>${second}</div></div>`;
+}
+
+const reported = new Set();
+/** Sends a page failure to `forge logs` (FAULTLINE_CLIENT_ERROR): message only, no data. */
+function report(e, where) {
+  const message = String(e?.message ?? e ?? 'unknown').slice(0, 300);
+  console.error('Faultline', where, e);
+  if (EMBED || reported.has(message) || reported.size >= 5) return;
+  reported.add(message);
+  Promise.resolve().then(() => invoke('clientError', { where, message, build: BUILD, mode: ui.mode })).catch(() => {});
 }
 
 // ---------- rendering ----------
@@ -112,7 +183,12 @@ function keepFocus(fn) {
   (document.querySelector(sel(attr, val)) ?? (attr === 'bridge' ? document.querySelector(sel('toggle', val)) : null))?.focus();
 }
 
+/** Draws everything; if odd data breaks the drawing, shows the error card instead of half a page. */
 function render() {
+  try { draw(); } catch (e) { report(e, 'render'); showError(e); }
+}
+
+function draw() {
   const d = data;
   if (!d) return;
   $('sample-banner').hidden = !d.sample || EMBED === 'demo';
@@ -296,7 +372,7 @@ async function sampleBridge(key) {
   render();
   announce(`Bridge opened: Faultline commented on ${from} and ${to}. Waiting for a reply.`);
   await wait(reduced() ? 400 : 1600);
-  if (mine !== epoch || ui.mode !== 'sample') return;
+  if (mine !== epoch || ui.mode !== 'sample' || !data) return;
   const done = pg.finishBridge(sample, from, to);
   if (done.state === sample) return;
   const prev = data;
@@ -347,6 +423,7 @@ function setMode(m) {
   ui.mode = m;
   ui.focus = null;
   shownCong = null;
+  data = null;
   for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === m));
   $('refresh').hidden = m === 'sample';
   load();
@@ -378,7 +455,7 @@ $('map').addEventListener('focusout', hideTip);
 
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-team],[data-pair],[data-clear],button,a');
-  if (!t || !data && !t.dataset.mode && t.id !== 'try-sample') return;
+  if (!t || !data && !t.dataset.mode && t.id !== 'try-sample' && t.id !== 'retry') return;
   const d = t.dataset;
   if (d.team !== undefined) { const f = { team: d.team }; setFocus(sameFocus(ui.focus, f) ? null : f); return; }
   if (d.pair !== undefined) { const f = { pair: d.pair }; setFocus(sameFocus(ui.focus, f) ? null : f); return; }
@@ -400,6 +477,7 @@ document.addEventListener('click', (e) => {
   }
   if (d.mode) { setMode(d.mode); return; }
   if (t.id === 'try-sample') { setMode('sample'); return; }
+  if (t.id === 'retry') { if (ui.mode === 'sample') { epoch++; sample = pg.createSample(); } load(); return; }
   if (t.id === 'refresh') { invoke('refresh').catch(() => {}); load(true); return; }
   if (t.id === 'pg-reset') { resetSample(); return; }
   if (t.id === 'pg-copy') copyTerm();
@@ -420,6 +498,9 @@ $('add-link').addEventListener('submit', addLink);
 $('pg-agent').addEventListener('change', renderAgent);
 
 new ResizeObserver(() => data && drawMap()).observe($('mapfig'));
+addEventListener('error', (e) => report(e.error ?? e.message, 'window'));
+addEventListener('unhandledrejection', (e) => report(e.reason, 'promise'));
+$('build').textContent = `Build ${BUILD}`;
 if (EMBED) {
   for (const b of document.querySelectorAll('[data-mode]')) b.closest('.seg').hidden = true;
   $('refresh').hidden = true;

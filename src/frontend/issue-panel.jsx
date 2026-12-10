@@ -43,9 +43,12 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState({});
 
-  useEffect(() => {
-    invoke('issueFaults').then((d) => (d?.error ? setError(d.error) : setData(d))).catch((e) => setError(String(e)));
-  }, []);
+  const load = () => {
+    setError(null);
+    setData(null);
+    invoke('issueFaults').then((d) => (d?.error ? setError(d.error) : setData(d))).catch((e) => setError(String(e?.message ?? e)));
+  };
+  useEffect(load, []);
 
   const bridge = async (f) => {
     setBusy(true);
@@ -55,7 +58,14 @@ function App() {
     else setError(res.error ?? res.message);
   };
 
-  if (error) return <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>;
+  if (error) {
+    return (
+      <Stack space="space.100">
+        <SectionMessage appearance="error" title="Couldn't load Faultline"><Text>{error}</Text></SectionMessage>
+        <Inline><Button onClick={load}>Try again</Button></Inline>
+      </Stack>
+    );
+  }
   if (!data) return <Spinner label="Reading the Teamwork Graph" />;
   if (!data.dependencies) return <Text>No dependencies on this work item, so nothing to coordinate.</Text>;
 

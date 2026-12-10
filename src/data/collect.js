@@ -10,6 +10,10 @@
  * budget runs out it returns what it has with a note, never silently.
  */
 import { searchIssues, getComments, toWorkItem, linksOf, interactionsFromComments, egoJql } from './jira.js';
+import { withTimeout } from './timeout.js';
+
+const TEAMS_SKIPPED = "Atlassian Teams couldn't be read, so each space stands in for a team."; // same text as twg.js TEAMS_NOTE
+const TWG_MS = 5000; // one graph lookup, however many pages and retries it needs
 
 export const BUDGETS = {
   panel: { seed: 20, people: 12, egoPerPerson: 12, threads: 90, ms: 18000 },
@@ -47,11 +51,17 @@ export async function collect({ client, jql, twg = null, budget = BUDGETS.panel,
   // 2. Teams: the space each work item lives in, upgraded to Atlassian teams when the graph knows.
   const teams = new Map();
   const teamOfProject = new Map();
+  const skipTeams = (e) => {
+    if (e) console.warn(`FAULTLINE_TWG ${JSON.stringify({ step: 'teams', timeout: !!e.timeout })}`);
+    if (!notes.includes(TEAMS_SKIPPED)) notes.push(TEAMS_SKIPPED);
+    return null;
+  };
   for (const i of issues.values()) {
     const proj = i.fields.project;
     if (!proj || teamOfProject.has(proj.key)) continue;
     let team = null;
-    if (twg) team = await twg.teamForSpace(proj).catch((e) => { notes.push(`teams: ${e.message}`); return null; });
+    if (twg && timeLeft() > 6000) team = await withTimeout(twg.teamForSpace(proj), budget.twgMs ?? TWG_MS, 'Teams lookup').catch(skipTeams);
+    else if (twg) skipTeams();
     team ??= { id: proj.key, name: proj.name ?? proj.key };
     teamOfProject.set(proj.key, team.id);
     teams.set(team.id, team);
@@ -75,7 +85,7 @@ export async function collect({ client, jql, twg = null, budget = BUDGETS.panel,
   let ownersScanned = 0;
   for (const id of owners.slice(0, budget.people)) {
     if (timeLeft() < 4000) { notes.push(`Time budget reached: talk map covers ${ownersScanned} of ${owners.length} owners.`); break; }
-    const ego = await searchIssues(client, egoJql(id), budget.egoPerPerson).catch((e) => { notes.push(`activity of one owner: ${e.message}`); return []; });
+    const ego = await searchIssues(client, egoJql(id), budget.egoPerPerson).catch((e) => { notes.push(`Couldn't read one owner's recent work (${e.message}).`); return []; });
     for (const it of ego) if (!threads.has(it.key)) { threads.set(it.key, it.fields.assignee?.accountId ?? null); stats.egoIssues++; }
     ownersScanned++;
   }
@@ -97,11 +107,11 @@ export async function collect({ client, jql, twg = null, budget = BUDGETS.panel,
     });
   }
 
-  // 5. Teamwork Graph: real team membership, PR reviews and meetings (user context only).
+  // 5. Teamwork Graph: the Atlassian Teams each owner belongs to (user context only).
   if (twg) {
     for (const id of owners.slice(0, budget.people)) {
-      if (timeLeft() < 3000) { notes.push('Time budget reached before all Teamwork Graph signals were read.'); break; }
-      const extra = await twg.forPerson(id).catch((e) => { notes.push(`graph: ${e.message}`); return null; });
+      if (timeLeft() < 3000) { notes.push('Time budget reached before every owner\'s Atlassian Teams were read.'); break; }
+      const extra = await withTimeout(twg.forPerson(id), Math.min(budget.twgMs ?? TWG_MS, timeLeft() - 2000), 'Teams lookup').catch(skipTeams);
       if (!extra) continue;
       for (const t of extra.teams ?? []) {
         if (!teams.has(t.id)) teams.set(t.id, t);
