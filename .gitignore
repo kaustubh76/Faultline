@@ -5,3 +5,4 @@ demo/dist/
 seed/users.json
 *.log
 .DS_Store
+test/ui/out/

@@ -10,14 +10,14 @@ test('tie strength decays with age and ignores old interactions', () => {
     [
       { a: 'x', b: 'y', channel: 'comment', at: '2026-12-07T09:00:00Z' },  // today: 2.0
       { a: 'y', b: 'x', channel: 'comment', at: '2026-11-07T09:00:00Z' },  // 30 days: 1.0
-      { a: 'x', b: 'y', channel: 'meeting', at: '2026-06-01T09:00:00Z' },  // > 90 days: ignored
+      { a: 'x', b: 'y', channel: 'mention', at: '2026-06-01T09:00:00Z' },  // > 90 days: ignored
     ],
     opts
   );
   const t = ties.get(pairKey('x', 'y'));
   assert.ok(Math.abs(t.strength - 3) < 1e-9);
   assert.equal(t.counts.comment, 2);
-  assert.equal(t.counts.meeting, undefined);
+  assert.equal(t.counts.mention, undefined);
 });
 
 test('urgency rises as the due date approaches', () => {
@@ -35,7 +35,8 @@ test('demo org: the Identity -> Payments dependency is the top human fault line'
   assert.equal(top.to, 'PAY-142');
   assert.equal(top.broker.id, 'priya');
   assert.ok(top.risk >= 80, `risk ${top.risk}`);
-  assert.match(top.explanation, /0 shared comment threads, 0 PR reviews, 0 meetings/);
+  assert.match(top.explanation, /no shared comment threads or mentions in 90 days/);
+  assert.doesNotMatch(top.explanation, /PR|meeting|page/);
 });
 
 test('agent-owned work is never treated as covered, and names an accountable human', () => {

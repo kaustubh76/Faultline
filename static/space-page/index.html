@@ -8,10 +8,10 @@
 </head>
 <body>
 <main id="main" aria-busy="true">
-  <div id="sample-banner" class="banner" hidden>Sample org (Northwind Pay). This is demo data computed in your browser, not your Jira. Switch to "This space" for your own work.</div>
+  <div id="sample-banner" class="banner" hidden>Sample org (Northwind Pay): demo data computed in your browser with the real Faultline engine, not your Jira. Nothing you do here is written anywhere. Switch to "This space" for your own work.</div>
   <header class="top">
     <div class="left">
-      <div class="brand">Faultline</div>
+      <div class="brand"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" class="logo-bg"/><path d="M5 18 L10 11 L13 14 L19 6" class="logo-line"/></svg>Faultline</div>
       <h1 id="headline">Mapping who depends on whom, and who talks to whom…</h1>
       <div class="kpis">
         <div><b id="cong">–</b><span>coordination congruence</span></div>
@@ -28,7 +28,10 @@
       </div>
     </div>
     <div class="right">
-      <div class="fig" id="mapfig"><svg id="map" role="img" aria-label="Two-layer team map: dependencies and conversations"></svg></div>
+      <div class="fig" id="mapfig">
+        <svg id="map" role="group" aria-label="Team map. Click a team or a line to focus on it."></svg>
+        <div id="tip" class="tip" role="tooltip" hidden></div>
+      </div>
       <div class="row">
         <div class="seg" role="group" aria-label="Map layers">
           <button data-layer="both" aria-pressed="true">Both layers</button>
@@ -36,19 +39,54 @@
           <button data-layer="talk" aria-pressed="false">Who talks to whom</button>
         </div>
       </div>
-      <p class="legend"><span class="k fault"></span>dependency, owners not talking <span class="k ok"></span>dependency, covered <span class="k talk"></span>conversation volume</p>
+      <p class="legend"><span><span class="k fault"></span>dependency, owners not talking</span><span><span class="k ok"></span>dependency, covered</span><span><span class="k talk"></span>conversation volume</span><span>arrow: blocker → blocked</span></p>
+      <p class="hint muted">Click a team or a line to focus on it. Esc shows everything again.</p>
     </div>
   </header>
+
   <section>
-    <h2>Fault lines, riskiest first</h2>
-    <p class="muted">Risk blends how hard the dependency blocks, how soon it is due, priority, and how little the owners have talked in 90 days. An early-warning signal, not a forecast.</p>
+    <div class="listhead">
+      <h2>Fault lines, riskiest first</h2>
+      <div class="filters" role="group" aria-label="Filters">
+        <span id="focus-chip"></span>
+        <label class="tog"><input type="checkbox" id="high-only"> High risk only</label>
+        <label class="tog"><input type="checkbox" id="show-covered"> Show covered dependencies</label>
+      </div>
+    </div>
+    <p class="muted">Risk blends how hard the dependency blocks, how soon it is due, priority, and how little the owners have talked in 90 days. An early-warning signal, not a forecast. Open <b>Details</b> on any row to see why.</p>
     <div id="faults"></div>
   </section>
+
+  <section id="playground" hidden>
+    <h2>Try it on the sample org</h2>
+    <p class="muted">Open a bridge on any fault line above and watch the map react. Or try the two things below. All of it runs the real engine on sample data in your browser.</p>
+    <div class="pg">
+      <div class="card">
+        <h3>Link two work items</h3>
+        <p class="muted small">In Jira this is the issue-link trigger. It comments only on risky cross-team links, so teams aren't spammed.</p>
+        <form id="add-link" class="pgform">
+          <label>This work item<select id="pg-from"></select></label>
+          <label>blocks<select id="pg-to"></select></label>
+          <button class="btn" type="submit">Add dependency</button>
+        </form>
+        <div id="pg-out" class="verdict" role="status" hidden></div>
+      </div>
+      <div class="card">
+        <h3>What a coding agent sees</h3>
+        <p class="muted small">Over MCP, Claude Code or another coding agent calls <code>who-to-talk-to</code> before changing code for a work item.</p>
+        <div class="pgform"><label>Before changing<select id="pg-agent"></select></label><button class="btn subtle" id="pg-copy" type="button">Copy</button></div>
+        <pre id="pg-term" class="term" tabindex="0" aria-label="who-to-talk-to output"></pre>
+      </div>
+    </div>
+    <div class="row"><button class="btn subtle" id="pg-reset" type="button">Reset the sample</button></div>
+  </section>
+
   <section>
     <h2>Team pairs</h2>
     <div id="pairs"></div>
     <details id="notes-wrap" hidden><summary>Partial data</summary><ul id="notes"></ul></details>
   </section>
+  <p id="live" class="sr-only" aria-live="polite"></p>
   <footer class="muted">Faultline reads only what you can see. It reports on dependencies, never ranks people.</footer>
 </main>
 <script src="app.js"></script>

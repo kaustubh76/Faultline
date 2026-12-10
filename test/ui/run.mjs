@@ -1,0 +1,215 @@
+// Clicks through the space page (real, sample and empty modes) and the demo site in headless
+// Chrome, fails on any console error, and saves screenshots to test/ui/out/.
+// Run with: npm run test:ui
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { launch } from './cdp.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const out = path.join(here, 'out');
+const SITE = pathToFileURL(path.join(out, 'site', 'index.html')).href;
+const DEMO = path.resolve(here, '../../demo/dist/index.html');
+
+const b = await launch({ ignore: [/fonts\.(googleapis|gstatic)\.com/] });
+const shots = [];
+let failed = 0;
+const q = JSON.stringify;
+const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
+const text = (sel) => b.evaluate(`document.querySelector(${q(sel)})?.textContent ?? ''`);
+const count = (sel) => b.evaluate(`document.querySelectorAll(${q(sel)}).length`);
+const every = (sel, fn) => b.evaluate(`(() => { const els = [...document.querySelectorAll(${q(sel)})]; return els.length > 0 && els.every(${fn}); })()`);
+const setValue = (sel, v, ev = 'change') => b.evaluate(`(() => { const el = document.querySelector(${q(sel)}); if ('checked' in el && typeof ${q(v)} === 'boolean') el.checked = ${q(v)}; else el.value = ${q(v)}; el.dispatchEvent(new Event(${q(ev)}, { bubbles: true })); return true; })()`);
+const noOverflow = async (w) => ok(await b.evaluate('document.documentElement.scrollWidth') <= w, `page is wider than ${w}px`);
+const shot = async (name) => shots.push(await b.screenshot(path.join(out, name)));
+
+async function step(name, fn) {
+  try { await fn(); console.log(`✔ ${name}`); } catch (e) { failed++; console.log(`✖ ${name}\n    ${e.message.split('\n')[0]}`); }
+}
+async function goto(url, opts) {
+  await b.open('about:blank');
+  await b.open(url, opts);
+}
+
+try {
+  // ---------------- This space (real data through the stand-in bridge) ----------------
+  await goto(SITE);
+  await step('real mode: score, map with arrows, fault lines', async () => {
+    await b.waitFor('document.querySelector("#faults .fl")');
+    ok(/%$/.test(await text('#cong')), 'congruence is shown');
+    ok(await count('#map g.team') === 5, 'five teams on the map');
+    ok(await count('#map path.dep[marker-end], #map path.dep[marker-start]') > 0, 'dependency lines have arrows');
+  });
+  await step('clicking a team shows only its fault lines and fades the rest of the map', async () => {
+    await b.click('#map g[data-team="idn"]');
+    await b.waitFor('document.querySelector("#focus-chip .fchip")');
+    ok(await every('#faults .fl .meta', 'm => m.textContent.includes("Identity")'), 'every row involves Identity');
+    ok(await count('#map g.team.dim') >= 1, 'unrelated teams fade');
+  });
+  await step('Esc shows everything again', async () => {
+    await b.key('Escape');
+    await b.waitFor('!document.querySelector("#focus-chip .fchip")');
+    ok(await count('#map .dim') === 0, 'nothing faded');
+  });
+  await step('hovering a line shows its tooltip', async () => {
+    await b.hoverPath('#map path.hit[data-pair="idn|pay"]');
+    await b.waitFor('!document.getElementById("tip").hidden');
+    ok((await text('#tip')).includes('Identity and Payments'), `tooltip: ${await text('#tip')}`);
+  });
+  await step('clicking a line shows only that team pair', async () => {
+    await b.click('#map path.hit[data-pair="idn|pay"]');
+    await b.waitFor('document.querySelectorAll("#faults .fl").length === 1');
+    ok(await count('#faults .fl[data-key="IDN-77>PAY-142"]') === 1, 'the headline fault line');
+    ok(await count('#pairs tr.sel') === 1, 'its row in the pairs table is selected');
+    await b.click('#focus-chip .fchip');
+    await b.waitFor('!document.querySelector("#focus-chip .fchip")');
+  });
+  await step('keyboard: Enter on a team focuses it and keeps keyboard focus', async () => {
+    await b.key('Enter', '#map g[data-team="pay"]');
+    await b.waitFor('document.querySelector("#focus-chip .fchip")');
+    ok((await text('#focus-chip')).includes('Payments'), 'Payments is focused');
+    ok(await b.evaluate('document.activeElement?.dataset?.team === "pay"'), 'focus stays on the team');
+    await b.key('Escape');
+  });
+  await step('Details opens evidence, the risk breakdown and the bridge person in place', async () => {
+    await b.click('[data-toggle="IDN-77>PAY-142"]');
+    await b.waitFor('document.querySelector("#faults .detail")');
+    const d = await text('#faults .detail');
+    ok(d.includes('Why risk') && d.includes('shared comment threads') && d.includes('Priya Nair'), d.slice(0, 120));
+    ok(await count('#faults .detail .fx') === 5, 'five risk factors');
+    ok(await b.evaluate('document.querySelector(\'[data-toggle="IDN-77>PAY-142"]\').getAttribute("aria-expanded") === "true"'), 'aria-expanded');
+  });
+  await step('Open a bridge calls the app and shows "Bridge open"', async () => {
+    await b.click('[data-bridge="IDN-77>PAY-142"]');
+    await b.waitFor('document.querySelector(\'.fl[data-key="IDN-77>PAY-142"] .chip.open\')');
+    ok(await b.evaluate('window.__calls.some((c) => c[0] === "openBridge")'), 'openBridge was invoked');
+    ok((await text('.fl[data-key="IDN-77>PAY-142"] .tl')).includes('Bridge opened'), 'the timeline shows it');
+    ok(await count('.fl[data-key="IDN-80>MOB-35"] .chip.nudged') === 1, 'a stored bridge shows its state');
+  });
+  await step('layer toggles redraw the map', async () => {
+    await b.click('[data-layer="talk"]');
+    ok(await count('#map path.dep') === 0 && await count('#map path.talk') > 0, 'talk only');
+    await b.click('[data-layer="deps"]');
+    ok(await count('#map path.talk') === 0 && await count('#map path.dep') > 0, 'dependencies only');
+    await b.click('[data-layer="both"]');
+  });
+  await step('filters: high risk only, and covered dependencies', async () => {
+    await setValue('#high-only', true);
+    ok(await every('#faults .fl .risk', 'r => Number(r.textContent) >= 70'), 'only risk 70+');
+    await setValue('#high-only', false);
+    await setValue('#show-covered', true);
+    ok(await count('#faults .fl.covered') > 0, 'covered rows appear');
+    await setValue('#show-covered', false);
+  });
+  await step('screenshot: real mode, 1280 px', async () => { await shot('real-1280.png'); });
+  await step('real mode at 400 px fits the screen', async () => {
+    await b.resize(400);
+    await noOverflow(400);
+    await shot('real-400.png');
+    await b.resize(1280);
+  });
+
+  // ---------------- Sample org and the playground ----------------
+  let startCong = '';
+  await step('Sample org: banner, playground and the sample map', async () => {
+    await b.click('[data-mode="sample"]');
+    await b.waitFor('!document.getElementById("playground").hidden && !document.getElementById("sample-banner").hidden');
+    startCong = await text('#cong');
+    ok(await count('#map g.team') === 5, 'five sample teams');
+    ok((await text('#pg-term')).includes('Mei Chen'), 'the agent view names Mei Chen for PAY-142');
+  });
+  await step('a sample bridge: comment, reply, the line heals and congruence rises', async () => {
+    await b.click('[data-bridge="IDN-77>PAY-142"]');
+    await b.waitFor('document.querySelector(\'.fl[data-key="IDN-77>PAY-142"] .cmt.app\')');
+    ok((await text('.fl[data-key="IDN-77>PAY-142"] .cmt.app')).includes("haven't been in touch"), 'the real bridge comment text');
+    await b.waitFor('document.querySelector(\'.fl.healed[data-key="IDN-77>PAY-142"]\')', 4000);
+    ok(await count('.fl.healed[data-key="IDN-77>PAY-142"] .cmt') === 2, 'the reply is in the thread');
+    const after = await text('#cong');
+    ok(parseInt(after, 10) > parseInt(startCong, 10), `congruence ${startCong} → ${after}`);
+    ok(await b.evaluate('[...document.querySelectorAll("#pairs tr")].some((r) => r.textContent.includes("Identity ↔ Payments") && r.textContent.includes("Covered"))'), 'the pair is covered in the table');
+  });
+  await step('an agent-owned bridge loops in the accountable human', async () => {
+    await b.click('[data-bridge="PLAT-12>MOB-31"]');
+    await b.waitFor('document.querySelector(\'.fl[data-key="PLAT-12>MOB-31"] .chip.looped-in\')', 4000);
+    ok((await text('.fl[data-key="PLAT-12>MOB-31"] .thread')).includes('Zoe Laurent'), 'Zoe replies');
+  });
+  await step('adding a risky dependency shows the trigger verdict and a new row', async () => {
+    await setValue('#pg-from', 'PLAT-12');
+    await setValue('#pg-to', 'IDN-77');
+    await b.evaluate('document.getElementById("add-link").requestSubmit()');
+    await b.waitFor('!document.getElementById("pg-out").hidden');
+    ok(await count('#pg-out.verdict.bad') === 1, 'a "would comment" verdict');
+    ok((await text('#pg-out')).includes('would comment on IDN-77'), await text('#pg-out'));
+    ok(await count('#faults .fl[data-key="PLAT-12>IDN-77"]') === 1, 'the new row');
+    await b.evaluate('document.getElementById("add-link").requestSubmit()');
+    ok((await text('#pg-out')).includes('already exists'), 'duplicates are refused');
+  });
+  await step('the coding-agent view follows the picked work item', async () => {
+    await setValue('#pg-agent', 'PLAT-12');
+    ok((await text('#pg-term')).includes("Zoe Laurent, accountable for the agent's MOB-31"), await text('#pg-term'));
+  });
+  await step('screenshot: sample org after bridges, 1280 px', async () => { await shot('sample-1280.png'); });
+  await step('Reset puts the sample back', async () => {
+    await b.click('#pg-reset');
+    ok(await count('#faults .fl.healed') === 0, 'no healed rows');
+    ok(await text('#cong') === startCong, `congruence back to ${startCong}`);
+    ok(await b.evaluate('document.getElementById("pg-out").hidden'), 'verdict cleared');
+  });
+  await step('sample org at 400 px fits the screen', async () => {
+    await b.resize(400);
+    await b.click('[data-toggle="IDN-77>PAY-142"]');
+    await noOverflow(400);
+    await shot('sample-400.png');
+    await b.resize(1280);
+  });
+
+  // ---------------- Empty space ----------------
+  await goto(`${SITE}#empty`);
+  await step('an empty space explains itself and offers the sample org', async () => {
+    await b.waitFor('document.querySelector("#faults .empty")');
+    ok((await text('#faults')).includes('Nothing to coordinate yet'), 'empty message');
+    await b.click('#try-sample');
+    await b.waitFor('!document.getElementById("sample-banner").hidden');
+  });
+
+  // ---------------- Demo site ----------------
+  if (fs.existsSync(DEMO)) {
+    await goto(pathToFileURL(DEMO).href);
+    await step('demo: the page runs the same app in sample mode', async () => {
+      await b.waitFor('document.querySelector("#faults .fl")');
+      ok(await count('#map g.team') === 5, 'five teams');
+      ok(await b.evaluate('document.querySelector("[data-mode]").closest(".seg").hidden'), 'no "This space" switch');
+    });
+    await step('demo: the simulated work-item panel opens a bridge and heals the map', async () => {
+      const before = await text('#cong');
+      await b.click('#issue [data-bridge="IDN-77>PAY-142"]');
+      await b.waitFor('document.querySelectorAll("#activity .cmt").length === 2', 4000);
+      await b.waitFor(`document.getElementById("cong").textContent !== ${q(before)}`);
+      ok((await text('#issue-panel')).includes('Connected'), 'the panel shows Connected');
+    });
+    await step('demo: Broker chat answers from the engine', async () => {
+      await b.click('#starters button');
+      await b.waitFor('document.querySelectorAll("#chat .bubble").length >= 2');
+      ok((await text('#chat')).includes('Congruence'), 'an answer with the score');
+    });
+    await step('demo: no PR, meeting or shared-page claims', async () => {
+      const body = await b.evaluate('document.body.innerText');
+      ok(!/PR review|meetings?\b|co-edited|shared pages?/i.test(body), 'claim found');
+    });
+    await step('screenshot: demo, 1280 px and 400 px', async () => {
+      await shot('demo-1280.png');
+      await b.resize(400);
+      await noOverflow(400);
+      await shot('demo-400.png');
+    });
+  } else {
+    console.log('- demo skipped: run "npm run demo" first');
+  }
+} finally {
+  await b.close();
+}
+
+if (b.errors.length) { failed++; console.log(`✖ console errors:\n    ${b.errors.join('\n    ')}`); }
+console.log(`\nScreenshots:\n${shots.map((s) => `  ${s}`).join('\n')}`);
+console.log(failed ? `\n${failed} UI check(s) failed` : '\nAll UI checks passed');
+process.exit(failed ? 1 : 0);

@@ -7,7 +7,7 @@
  *   coordination requirements  CR = TA x TD x TA^T
  *     (who NEEDS to talk, derived from work-item dependencies and assignees)
  *   actual coordination        CA
- *     (who DOES talk: comments, mentions, PR reviews, meetings, shared pages)
+ *     (who DOES talk: shared Jira comment threads and @mentions)
  *   congruence                 = weighted share of requirements that CA covers
  *
  * Pure functions, no I/O. Runs unchanged in Forge functions and in the browser.
@@ -147,11 +147,14 @@ export function analyse(snap, opts = {}) {
     const pb = b ? personById.get(b) : null;
     const crossTeam = from.team !== to.team;
     const due = [from.dueDate, to.dueDate].filter(Boolean).sort()[0] ?? null;
-    const weight =
-      (LINK_WEIGHTS[link.type] ?? 0.5) *
-      urgency(due, nowMs) *
-      Math.max(PRIORITY[from.priority] ?? 1, PRIORITY[to.priority] ?? 1) *
-      (crossTeam ? 1 : 0.5);
+    // The parts of the weight, kept so the UI can show why a dependency is risky.
+    const factors = {
+      link: LINK_WEIGHTS[link.type] ?? 0.5,
+      urgency: urgency(due, nowMs),
+      priority: Math.max(PRIORITY[from.priority] ?? 1, PRIORITY[to.priority] ?? 1),
+      cross: crossTeam ? 1 : 0.5,
+    };
+    const weight = factors.link * factors.urgency * factors.priority * factors.cross;
 
     const agentOwned = pa?.kind === 'agent' || pb?.kind === 'agent';
     const unowned = !pa || !pb;
@@ -193,7 +196,7 @@ export function analyse(snap, opts = {}) {
     const counts = a && b ? ties.get(pairKey(a, b))?.counts ?? {} : {};
     requirements.push({
       link, from: from.key, to: to.key, fromTeam: from.team, toTeam: to.team,
-      a, b, crossTeam, due, weight, direct, coverage, state, broker, steward, counts,
+      a, b, crossTeam, due, weight, factors, direct, coverage, state, broker, steward, counts,
       risk: Math.round(100 * Math.min(1, (weight * (1 - coverage)) / 2.5)),
     });
   }
@@ -215,7 +218,7 @@ export function teamMatrix(snap, ties, requirements) {
   const out = new Map();
   const ensure = (x, y) => {
     const k = pairKey(x, y);
-    if (!out.has(k)) out.set(k, { teams: [x, y].sort(), required: 0, actual: 0, links: 0 });
+    if (!out.has(k)) out.set(k, { teams: [x, y].sort(), required: 0, actual: 0, links: 0, forward: 0 });
     return out.get(k);
   };
   for (const r of requirements) {
@@ -224,6 +227,7 @@ export function teamMatrix(snap, ties, requirements) {
     cell.required += r.weight;
     cell.met = (cell.met ?? 0) + r.weight * r.coverage;
     cell.links += 1;
+    if (r.fromTeam === cell.teams[0]) cell.forward += 1; // direction, for the map's arrows
   }
   const teamsOf = new Map(snap.people.map((p) => [p.id, p.teams]));
   for (const [k, t] of ties) {
@@ -253,25 +257,33 @@ function name(personById, id) {
   return personById.get(id)?.name ?? 'Unassigned';
 }
 
+/** Jira evidence between two people, for example "2 shared comment threads and 1 mention". */
+export function evidenceText(counts = {}) {
+  const parts = [
+    counts.comment ? plural(counts.comment, 'shared comment thread') : null,
+    counts.mention ? plural(counts.mention, 'mention') : null,
+  ].filter(Boolean);
+  return parts.join(' and ');
+}
+
 function explain(r, personById, teams) {
   const team = (t) => teams.find((x) => x.id === t)?.name ?? t;
   const parts = [];
   const days = DEFAULTS.windowDays;
+  const pair = `${name(personById, r.a)} and ${name(personById, r.b)}`;
+  const ev = evidenceText(r.counts);
   if (r.state === 'agent-owned') {
     parts.push(`An agent owns one side of this dependency, so no one is having the hallway conversation.`);
   } else if (r.state === 'unowned') {
     parts.push(`One side of this dependency has no assignee.`);
+  } else if (r.state === 'via-broker') {
+    parts.push(ev
+      ? `${pair} have ${ev} in ${days} days, so they are connected mainly through a colleague.`
+      : `${pair} have no direct contact in ${days} days; they are connected only through a colleague.`);
   } else {
-    const c = r.counts;
-    const extra = [
-      c.mention ? `${c.mention} mention${c.mention > 1 ? 's' : ''}` : null,
-      c.page_coedit ? `${c.page_coedit} shared page${c.page_coedit > 1 ? 's' : ''}` : null,
-    ].filter(Boolean);
-    parts.push(
-      `${name(personById, r.a)} and ${name(personById, r.b)}: ` +
-        `${plural(c.comment, 'shared comment thread')}, ${plural(c.pr_review, 'PR review')}, ` +
-        `${plural(c.meeting, 'meeting')}` + (extra.length ? `, ${extra.join(', ')}` : '') + ` in ${days} days.`
-    );
+    parts.push(ev
+      ? `${pair} have only ${ev} in ${days} days, not enough to count as talking.`
+      : `${pair} have no shared comment threads or mentions in ${days} days.`);
   }
   if (r.crossTeam) parts.push(`Crosses ${team(r.fromTeam)} and ${team(r.toTeam)}.`);
   if (r.steward) parts.push(`Accountable human to loop in: ${name(personById, r.steward.id)}.`);
@@ -284,7 +296,7 @@ export function simulateBridge(snap, req, opts = {}) {
   const now = opts.now ?? new Date().toISOString();
   const extra = [];
   if (req.a && req.b && req.state !== 'agent-owned') {
-    extra.push({ a: req.a, b: req.b, channel: 'meeting', at: now }, { a: req.a, b: req.b, channel: 'comment', at: now });
+    extra.push({ a: req.a, b: req.b, channel: 'comment', at: now }, { a: req.a, b: req.b, channel: 'mention', at: now });
   }
   return analyse({ ...snap, interactions: [...snap.interactions, ...extra] }, { ...opts, now });
 }
@@ -305,6 +317,8 @@ export function whoToTalkTo(snap, keys, opts = {}) {
       coordination: r.state,
       risk: r.risk,
       bridge: r.broker ? people.get(r.broker.id)?.name : null,
+      // For agent-owned work: the human to talk to instead of the agent.
+      accountable: r.steward ? people.get(r.steward.id)?.name ?? null : null,
     };
   });
 }

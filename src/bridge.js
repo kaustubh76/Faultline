@@ -4,6 +4,15 @@ import { addComment, addWatcher } from './data/jira.js';
 const text = (t) => ({ type: 'text', text: t });
 const mention = (p) => ({ type: 'mention', attrs: { id: p.id, text: `@${p.name}` } });
 
+// What the comment says about the two owners, by state. Jira signals only, and no counts:
+// everyone who can see the work item reads this.
+const SITUATION = {
+  'agent-owned': 'An agent owns one side, so a human needs to own the conversation. ',
+  unowned: 'One side has no assignee yet, so no one owns the conversation. ',
+  'via-broker': 'The two owners have only been in touch through colleagues lately. ',
+  gap: "The two owners haven't been in touch in Jira comments or mentions in the last 90 days. ",
+};
+
 export function bridgeComment({ fault, peopleById, otherKey, due }) {
   const a = peopleById.get(fault.a);
   const b = peopleById.get(fault.b);
@@ -14,8 +23,7 @@ export function bridgeComment({ fault, peopleById, otherKey, due }) {
     if (p && p.kind !== 'agent' && !who.some((x) => x.id === p.id)) who.push(p);
   }
   const line = [text('Faultline: this work depends on '), text(otherKey), text('. ')];
-  if (fault.state === 'agent-owned') line.push(text('An agent owns one side, so a human needs to own the conversation. '));
-  else line.push(text('The owners have had no shared threads, PR reviews or meetings in the last 90 days. '));
+  line.push(text(SITUATION[fault.state] ?? SITUATION.gap));
   if (due) line.push(text(`First due date: ${due}. `));
   const ask = [text('Proposing a 15-minute sync between ')];
   who.forEach((p, i) => { ask.push(mention(p)); ask.push(text(i < who.length - 2 ? ', ' : i === who.length - 2 ? ' and ' : '. ')); });

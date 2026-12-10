@@ -80,28 +80,28 @@ export function buildInteractions() {
     for (let i = 0; i < n; i++) out.push({ a, b, channel, at: daysAgo(Math.floor(r() * maxAge) + 1) });
   };
   const at = (a, b, channel, age) => out.push({ a, b, channel, at: daysAgo(age) });
+  // Jira signals only: shared comment threads and @mentions.
   // Healthy intra-team chatter.
   const byTeam = {};
   for (const p of people) if (p.kind === 'human') for (const t of p.teams) (byTeam[t] ??= []).push(p.id);
   for (const ids of Object.values(byTeam)) {
     for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
-      add(ids[i], ids[j], 'comment', 4, 40);
-      add(ids[i], ids[j], 'meeting', 3, 30);
-      add(ids[i], ids[j], 'pr_review', 2, 40);
+      add(ids[i], ids[j], 'comment', 6, 40);
+      add(ids[i], ids[j], 'mention', 4, 30);
     }
   }
   // Healthy cross-team pairs.
-  add('sara', 'omar', 'comment', 5, 30); add('sara', 'omar', 'meeting', 2, 20);
-  add('kim', 'leo', 'pr_review', 3, 30); add('kim', 'leo', 'comment', 3, 30);
-  add('leo', 'lina', 'meeting', 3, 25); add('leo', 'lina', 'comment', 4, 25);
+  add('sara', 'omar', 'comment', 5, 30); add('sara', 'omar', 'mention', 2, 20);
+  add('kim', 'leo', 'comment', 4, 30); add('kim', 'leo', 'mention', 2, 30);
+  add('leo', 'lina', 'comment', 4, 25); add('leo', 'lina', 'mention', 3, 25);
   // Priya bridges Payments and Identity: strong with Arjun, weaker and older with Mei.
-  add('priya', 'arjun', 'pr_review', 4, 30); add('priya', 'arjun', 'comment', 5, 30);
-  at('priya', 'mei', 'pr_review', 58); at('priya', 'mei', 'page_coedit', 74);
+  add('priya', 'arjun', 'comment', 6, 30); add('priya', 'arjun', 'mention', 3, 30);
+  at('priya', 'mei', 'comment', 58); at('priya', 'mei', 'mention', 74);
   // Ben bridges Identity and Mobile.
-  add('ben', 'tom', 'meeting', 3, 20); add('ben', 'tom', 'comment', 3, 20);
+  add('ben', 'tom', 'comment', 3, 20); add('ben', 'tom', 'mention', 3, 20);
   add('tom', 'zoe', 'mention', 1, 70);
   // Lots of chatter between Platform and Mobile that no dependency needs.
-  add('raj', 'zoe', 'chat', 6, 30); add('kim', 'ben', 'chat', 5, 30);
+  add('raj', 'zoe', 'mention', 4, 30); add('kim', 'ben', 'mention', 3, 30);
   return out;
 }
 

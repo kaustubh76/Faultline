@@ -10,8 +10,9 @@ import { addComment } from '../data/jira.js';
 import { store } from '../data/cache.js';
 import { enqueue } from '../service.js';
 import { payloadShape } from '../probe-backend.js';
+import { RISK_TO_COMMENT } from './score-link.js';
 
-export const RISK_TO_COMMENT = 70;
+export { RISK_TO_COMMENT };
 
 export async function run(event) {
   console.log(`FAULTLINE_PROBE_TRIGGER ${JSON.stringify(payloadShape(event))}`); // Day-1 probe, removed in Phase 2

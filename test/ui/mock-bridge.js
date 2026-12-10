@@ -12,7 +12,7 @@ export const invoke = async (name, payload) => {
     const snap = demoSnapshot();
     // Real-data path: names come from Atlassian Teams; computed 20 minutes ago, cached.
     const v = summarise(snap, analyse(snap, { now: DEMO_NOW }), ['Talk map covers the first 25 of 31 owners.']);
-    return { ...v, computedAt: new Date(Date.now() - 20 * 60000).toISOString(), cached: true, bridges: [{ from: 'IDN-80', to: 'MOB-35', status: 'nudged' }] };
+    return { ...v, computedAt: new Date(Date.now() - 20 * 60000).toISOString(), cached: true, bridges: [{ from: 'IDN-80', to: 'MOB-35', status: 'nudged', openedAt: '2026-12-04T10:00:00Z' }] };
   }
   if (name === 'openBridge') return { ok: true, bridge: { ...payload, status: 'open' } };
   return { ok: true };

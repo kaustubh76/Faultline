@@ -1,191 +1,340 @@
 /**
  * Faultline space page (Custom UI): the two-layer map inside Jira.
- * Two modes: "This space" (real data via resolvers) and "Sample org" (the Northwind Pay org,
- * computed right here in the browser with the same engine, clearly labelled).
+ * Two modes: "This space" (real data via resolvers) and "Sample org" (Northwind Pay, computed
+ * here in the browser with the same engine, clearly labelled, with a playground).
+ * State, loading and events live here; all markup comes from the shared src/ui modules.
+ *
+ * The demo site runs this same page: <body data-embed="demo"> starts it in Sample org only,
+ * and every sample render fires a "faultline:sample" event for the demo's extra sections.
  */
 import { invoke, view, router, rovo, showFlag } from '@forge/bridge';
-import { analyse } from '../engine/faultline.js';
-import { demoSnapshot, DEMO_NOW } from '../engine/scenario.js';
 import { maybeProbe } from './probe.js';
+import { renderMap, cellKey, cellInFocus } from '../ui/map.js';
+import { renderRow, renderHealedRow, renderCoveredRow } from '../ui/detail.js';
+import { esc, pct, ago, keyOf, inFocus, OPEN_RISK, HIGH_RISK } from '../ui/format.js';
+import * as pg from '../ui/playground.js';
 
 const AGENT = { type: 'forge', agentKey: 'faultline-broker', agentName: 'Faultline Broker' };
-const STATE = { gap: 'Not talking', 'agent-owned': 'Agent-owned', unowned: 'Unowned', 'via-broker': 'Only via a bridge' };
-const BRIDGE = { open: 'Bridge open', nudged: 'Nudged bridge person', connected: 'Connected', stale: 'Bridge went quiet' };
+const EMBED = document.body.dataset.embed ?? null;
 
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const riskClass = (r) => (r >= 70 ? 'hi' : r >= 35 ? 'mid' : 'lo');
+const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-let mode = 'real';
-let layer = 'both';
+const ui = {
+  mode: EMBED ? 'sample' : 'real',
+  layer: 'both',
+  focus: null,            // null | { team } | { pair }
+  expanded: new Set(),    // fault-line keys with their details open
+  busy: new Set(),        // real bridges being opened
+  highOnly: false,
+  showCovered: false,
+  highlight: null,        // key of a just-added dependency
+  healed: new Set(),      // team pairs that just turned from fault to covered
+};
 let data = null;
-let sample = { snap: demoSnapshot(), bridged: new Set() };
+let sample = pg.createSample();
+let epoch = 0;            // bumps on reset and mode switch, so pending sample replies are dropped
 let rovoOn = false;
+let shownCong = null;
+let ticker = null;
 
-function sampleView() {
-  const snap = sample.snap;
-  const r = analyse(snap, { now: DEMO_NOW });
-  const name = new Map(snap.people.map((p) => [p.id, p.name]));
-  const team = new Map(snap.teams.map((t) => [t.id, t.name]));
-  return {
-    congruence: r.congruence,
-    requirements: r.requirements.length,
-    faultLines: r.faultLines.map((f) => ({
-      from: f.from, to: f.to, state: f.state, risk: f.risk, due: f.due, crossTeam: f.crossTeam,
-      fromTeam: team.get(f.fromTeam), toTeam: team.get(f.toTeam),
-      owners: [name.get(f.a), name.get(f.b)], bridge: f.broker ? name.get(f.broker.id) : null,
-      steward: f.steward ? name.get(f.steward.id) : null, explanation: f.explanation,
-    })),
-    teamMatrix: r.teamMatrix.map((c) => ({ ...c, names: c.teams.map((t) => team.get(t)) })),
-    bridges: [...sample.bridged].map((k) => { const [from, to] = k.split('>'); return { from, to, status: 'connected' }; }),
-    notes: [],
-    computedAt: DEMO_NOW,
-    sample: true,
-  };
+// ---------- loading ----------
+
+function loading() {
+  const t0 = Date.now();
+  const say = () => { $('status').textContent = `Reading the work map and the talk map… ${Math.round((Date.now() - t0) / 1000)} s`; };
+  say();
+  clearInterval(ticker);
+  ticker = setInterval(say, 1000);
+  $('faults').innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
 }
 
 async function load(force = false) {
-  $('status').textContent = mode === 'sample' ? '' : 'Reading the work map and the talk map…';
   $('main').setAttribute('aria-busy', 'true');
   try {
-    data = mode === 'sample' ? sampleView() : await invoke('projectFaults', { force });
-    if (data.error) throw new Error(data.error);
+    if (ui.mode === 'sample') data = pg.sampleView(sample);
+    else {
+      loading();
+      data = await invoke('projectFaults', { force });
+      if (!data || data.error) throw new Error(data?.error ?? 'No answer from Faultline.');
+    }
     render();
   } catch (e) {
     $('status').textContent = '';
     $('faults').innerHTML = `<div class="empty"><b>Couldn't load Faultline.</b><p>${esc(e.message)}</p><button class="btn" id="try-sample">See it on the sample org</button></div>`;
-    $('try-sample')?.addEventListener('click', () => setMode('sample'));
   } finally {
+    clearInterval(ticker);
     $('main').setAttribute('aria-busy', 'false');
   }
 }
 
-function ago(iso) {
-  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
-  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
+// ---------- rendering ----------
+
+function headline(d) {
+  if (!d.requirements) return 'No open dependencies in this space yet.';
+  const gap = d.faultLines.find((f) => f.state === 'gap' && f.crossTeam);
+  if (gap) {
+    const quiet = gap.counts?.comment || gap.counts?.mention ? 'the two owners are barely in touch' : "the two owners haven't been in touch in 90 days";
+    return `${gap.toTeam} is blocked by ${gap.fromTeam}, and ${quiet}.`;
+  }
+  const agent = d.faultLines.find((f) => f.state === 'agent-owned' && f.risk >= OPEN_RISK);
+  if (agent) return `${agent.toTeam} is blocked by ${agent.fromTeam} on work an agent owns, so no human is having that conversation yet.`;
+  const open = d.faultLines.filter((f) => f.risk >= OPEN_RISK);
+  if (open.length) return `${open.length} ${open.length === 1 ? 'dependency needs' : 'dependencies need'} attention; the riskiest is ${open[0].from} → ${open[0].to}.`;
+  return 'Every dependency here is covered by real conversation.';
+}
+
+function setCong(v) {
+  const el = $('cong');
+  if (v == null) { el.textContent = '–'; shownCong = null; return; }
+  const to = Math.round(v * 100);
+  if (shownCong == null || reduced() || shownCong === to) { el.textContent = `${to}%`; shownCong = to; return; }
+  const from = shownCong;
+  const t0 = performance.now();
+  shownCong = to;
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / 900);
+    el.textContent = `${Math.round(from + (to - from) * k)}%`;
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+/** Re-renders, then puts keyboard focus back on the same control if it was replaced. */
+function keepFocus(fn) {
+  const a = document.activeElement;
+  const attr = ['team', 'pair', 'toggle', 'bridge', 'ask'].find((k) => a?.dataset?.[k] !== undefined);
+  const val = attr ? a.dataset[attr] : null;
+  fn();
+  if (!attr || document.activeElement === a && a.isConnected) return;
+  const sel = (k, v) => `[data-${k}="${globalThis.CSS?.escape ? CSS.escape(v) : v}"]`;
+  (document.querySelector(sel(attr, val)) ?? (attr === 'bridge' ? document.querySelector(sel('toggle', val)) : null))?.focus();
 }
 
 function render() {
   const d = data;
-  $('sample-banner').hidden = !d.sample;
-  $('cong').textContent = d.requirements ? `${Math.round(d.congruence * 100)}%` : '–';
-  const open = d.faultLines.filter((f) => f.risk >= 30);
-  $('nfault').textContent = open.length;
+  if (!d) return;
+  $('sample-banner').hidden = !d.sample || EMBED === 'demo';
+  setCong(d.requirements ? d.congruence : null);
+  $('nfault').textContent = d.faultLines.filter((f) => f.risk >= OPEN_RISK).length;
   $('ndeps').textContent = d.requirements;
-  $('status').textContent = d.sample ? 'Sample data: Northwind Pay, 5 teams, 13 people, 2 agents. Not your Jira.'
+  $('status').textContent = d.sample
+    ? 'Sample data: Northwind Pay, 5 teams, 13 people, 2 agents. Not your Jira.'
     : `Computed ${ago(d.computedAt)}${d.cached ? ' · refreshing in the background' : ''}.`;
-  const top = d.faultLines.find((f) => f.state === 'gap' && f.crossTeam);
-  $('headline').textContent = !d.requirements ? 'No open dependencies in this space yet.'
-    : top ? `${top.toTeam} is blocked by ${top.fromTeam}, and the two owners haven't been in touch in 90 days.`
-    : 'Every dependency here is covered by real conversation.';
+  $('headline').textContent = headline(d);
   $('notes').innerHTML = (d.notes ?? []).map((n) => `<li>${esc(n)}</li>`).join('');
   $('notes-wrap').hidden = !(d.notes ?? []).length;
-  drawMap();
-  renderFaults();
-  renderPairs();
+  keepFocus(() => { drawMap(); renderFocusChip(); renderFaults(); renderPairs(); });
+  renderPlayground();
+  if (d.sample) document.dispatchEvent(new CustomEvent('faultline:sample', { detail: { sample, view: d } }));
 }
 
-function bridgeOf(f) {
-  return (data.bridges ?? []).find((b) => b.from === f.from && b.to === f.to);
+function drawMap() {
+  const s = $('map');
+  s.innerHTML = renderMap(data, { layer: ui.layer, focus: ui.focus, width: s.clientWidth || 600, height: s.clientHeight || 360, healed: ui.healed });
+}
+
+function focusName() {
+  if (ui.focus?.team) {
+    const c = data.teamMatrix.find((x) => x.teams.includes(ui.focus.team));
+    return c ? c.names[c.teams.indexOf(ui.focus.team)] : ui.focus.team;
+  }
+  const c = data.teamMatrix.find((x) => cellKey(x) === ui.focus?.pair);
+  return c ? c.names.join(' ↔ ') : ui.focus?.pair;
+}
+
+function renderFocusChip() {
+  $('focus-chip').innerHTML = ui.focus
+    ? `<button class="fchip" data-clear aria-label="Stop focusing on ${esc(focusName())}">${ui.focus.team ? 'Team' : 'Pair'}: ${esc(focusName())} <span aria-hidden="true">✕</span></button>`
+    : '';
 }
 
 function renderFaults() {
   const d = data;
   if (!d.requirements) {
     $('faults').innerHTML = `<div class="empty"><b>Nothing to coordinate yet.</b><p>Faultline looks at work items in this space that block, or are blocked by, other work. Link work items with "blocks" and they appear here within the hour, or right away with Refresh.</p><button class="btn" id="try-sample">See it on the sample org</button></div>`;
-    $('try-sample').addEventListener('click', () => setMode('sample'));
     return;
   }
-  if (!d.faultLines.length) {
-    $('faults').innerHTML = '<div class="empty"><b>No fault lines.</b><p>Every dependency in this space has owners who have talked recently.</p></div>';
-    return;
-  }
-  $('faults').innerHTML = d.faultLines.map((f, i) => {
-    const b = bridgeOf(f);
-    const label = f.bridge ? `Open a bridge via ${esc(f.bridge)}` : f.steward ? `Loop in ${esc(f.steward)}` : 'Open a bridge';
-    return `<article class="fl">
-      <div class="risk ${riskClass(f.risk)}" aria-label="Risk ${f.risk} of 100">${f.risk}</div>
-      <div class="body">
-        <h3><a href="#" data-open="${esc(f.from)}">${esc(f.from)}</a> blocks <a href="#" data-open="${esc(f.to)}">${esc(f.to)}</a></h3>
-        <p class="meta">${esc(f.fromTeam)} → ${esc(f.toTeam)} · ${esc(STATE[f.state] ?? f.state)}${f.due ? ` · first due ${esc(f.due)}` : ''}</p>
-        <p>${esc(f.explanation)}</p>
-        <div class="actions">
-          ${b ? `<span class="chip ${b.status}">${esc(BRIDGE[b.status] ?? b.status)}</span>` : `<button class="btn" data-bridge="${i}">${label}</button>`}
-          ${rovoOn || d.sample ? `<button class="btn subtle" data-ask="${i}">Ask the Broker</button>` : ''}
-        </div>
-      </div>
-    </article>`;
-  }).join('');
+  const bridges = d.bridges ?? [];
+  const bridgeOf = (f) => bridges.find((b) => b.from === f.from && b.to === f.to) ?? null;
+  const thread = (f) => (d.sample ? sample.threads[keyOf(f)] ?? [] : []);
+  const faults = d.faultLines.filter((f) => inFocus(f, ui.focus) && (!ui.highOnly || f.risk >= HIGH_RISK));
+  const healed = bridges.filter((b) => b.status === 'connected')
+    .map((b) => (d.covered ?? []).find((c) => c.from === b.from && c.to === b.to)).filter(Boolean)
+    .filter((c) => inFocus(c, ui.focus));
+  const covered = ui.showCovered ? (d.covered ?? []).filter((c) => inFocus(c, ui.focus) && !healed.includes(c)) : [];
+  const rows = [
+    ...healed.map((c) => renderHealedRow(c, { expanded: ui.expanded.has(keyOf(c)), bridge: bridgeOf(c), thread: thread(c), sample: d.sample })),
+    ...faults.map((f) => renderRow(f, {
+      expanded: ui.expanded.has(keyOf(f)), bridge: bridgeOf(f), thread: thread(f), sample: d.sample,
+      rovo: rovoOn, highlight: ui.highlight === keyOf(f), busy: ui.busy.has(keyOf(f)),
+    })),
+    ...covered.map((c) => renderCoveredRow(c, { sample: d.sample })),
+  ];
+  if (rows.length) { $('faults').innerHTML = rows.join(''); return; }
+  const filtered = ui.focus || ui.highOnly;
+  $('faults').innerHTML = filtered
+    ? `<div class="empty"><b>No fault lines for this filter.</b><p>${ui.focus ? `Nothing risky touches ${esc(focusName())}.` : 'No fault line is high risk.'}</p><button class="btn subtle" id="clear-filters">Show everything</button></div>`
+    : '<div class="empty"><b>No fault lines.</b><p>Every dependency in this space has owners who have talked recently.</p></div>';
 }
 
 function renderPairs() {
-  const rows = data.teamMatrix.filter((c) => c.required > 0).sort((a, b) => (a.coverage ?? 0) - (b.coverage ?? 0));
-  $('pairs').innerHTML = rows.length ? `<table><thead><tr><th>Teams</th><th class="num">Dependencies</th><th class="num">Covered</th><th>State</th></tr></thead><tbody>${rows.map((c) =>
-    `<tr><td>${esc(c.names.join(' ↔ '))}</td><td class="num">${c.links}</td><td class="num">${Math.round((c.coverage ?? 0) * 100)}%</td><td><span class="chip ${c.gap === 'fault' ? 'stale' : 'connected'}">${c.gap === 'fault' ? 'Fault line' : 'Covered'}</span></td></tr>`).join('')}</tbody></table>` : '';
+  const rows = data.teamMatrix
+    .filter((c) => c.required > 0 && (!ui.focus?.team || cellInFocus(c, ui.focus)))
+    .sort((a, b) => (a.coverage ?? 0) - (b.coverage ?? 0));
+  $('pairs').innerHTML = rows.length
+    ? `<table><thead><tr><th>Teams</th><th class="num">Dependencies</th><th class="num">Covered</th><th>State</th></tr></thead><tbody>${rows.map((c) => {
+      const k = cellKey(c);
+      return `<tr${ui.focus?.pair === k ? ' class="sel"' : ''}><td><button class="linkish" data-pair="${esc(k)}" aria-pressed="${ui.focus?.pair === k}">${esc(c.names.join(' ↔ '))}</button></td><td class="num">${c.links}</td><td class="num">${pct(c.coverage)}</td><td><span class="chip ${c.gap === 'fault' ? 'stale' : 'connected'}">${c.gap === 'fault' ? 'Fault line' : 'Covered'}</span></td></tr>`;
+    }).join('')}</tbody></table>`
+    : '<p class="muted">No cross-team dependencies.</p>';
 }
 
-function drawMap() {
-  const s = $('map');
-  const W = s.clientWidth || 600, H = s.clientHeight || 380;
-  const cells = data.teamMatrix;
-  const weight = new Map();
-  for (const c of cells) for (const t of c.teams) weight.set(t, (weight.get(t) ?? 0) + c.required + c.actual / 10);
-  const teams = [...weight.keys()].sort((a, b) => weight.get(b) - weight.get(a)).slice(0, 10);
-  const label = new Map();
-  for (const c of cells) c.teams.forEach((t, i) => label.set(t, c.names[i]));
-  if (!teams.length) { s.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" class="muted">No cross-team dependencies to map.</text>`; return; }
-  const nr = W < 460 ? 34 : 42, cx = W / 2, cy = H / 2, R = Math.max(40, Math.min(W, H) / 2 - nr - 14);
-  const pos = {};
-  teams.forEach((t, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / teams.length; pos[t] = [cx + R * Math.cos(a), cy + R * Math.sin(a)]; });
-  const bend = (x1, y1, x2, y2, k) => { const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, dx = x2 - x1, dy = y2 - y1; return `M${x1} ${y1} Q${mx - dy * k} ${my + dx * k} ${x2} ${y2}`; };
-  let g = '';
-  const shown = cells.filter((c) => pos[c.teams[0]] && pos[c.teams[1]]);
-  if (layer !== 'deps') for (const c of shown) {
-    if (c.actual < 0.5) continue;
-    const [x1, y1] = pos[c.teams[0]], [x2, y2] = pos[c.teams[1]];
-    g += `<path d="${bend(x1, y1, x2, y2, -0.12)}" class="talk" stroke-width="${Math.min(14, 2 + Math.log2(1 + c.actual) * 2.2)}"/>`;
+// ---------- the sample playground ----------
+
+let pickersFilled = false;
+function renderPlayground() {
+  const on = ui.mode === 'sample';
+  $('playground').hidden = !on;
+  if (!on) return;
+  if (!pickersFilled) {
+    const opts = pg.sampleItems(sample).map((w) => `<option value="${esc(w.key)}">${esc(w.key)} · ${esc(w.summary)}</option>`).join('');
+    for (const id of ['pg-from', 'pg-to', 'pg-agent']) $(id).innerHTML = opts;
+    $('pg-from').value = 'PLAT-12';
+    $('pg-to').value = 'IDN-77';
+    $('pg-agent').value = 'PAY-142';
+    pickersFilled = true;
   }
-  if (layer !== 'talk') for (const c of shown) {
-    if (!c.required) continue;
-    const [x1, y1] = pos[c.teams[0]], [x2, y2] = pos[c.teams[1]];
-    g += `<path d="${bend(x1, y1, x2, y2, 0.12)}" class="${c.gap === 'fault' ? 'dep fault' : 'dep ok'}" stroke-width="${Math.min(10, 2 + c.required * 1.2)}"><title>${esc(c.names.join(' ↔ '))}: ${c.links} dependencies, ${Math.round((c.coverage ?? 0) * 100)}% covered</title></path>`;
-  }
-  for (const t of teams) {
-    const [x, y] = pos[t];
-    const name = String(label.get(t) ?? t);
-    g += `<circle cx="${x}" cy="${y}" r="${nr}" class="node"/><text x="${x}" y="${y + 4}" text-anchor="middle" class="nodelabel">${esc(name.length > 13 ? name.slice(0, 12) + '…' : name)}</text>`;
-  }
-  s.innerHTML = g;
+  renderAgent();
 }
 
-async function openBridge(i) {
-  const f = data.faultLines[i];
-  if (data.sample) {
-    const snap = sample.snap;
-    const keyA = snap.workItems.find((w) => w.key === f.from)?.assignee;
-    const keyB = snap.workItems.find((w) => w.key === f.to)?.assignee;
-    sample.snap = { ...snap, interactions: [...snap.interactions, { a: keyA, b: keyB, channel: 'meeting', at: DEMO_NOW }, { a: keyA, b: keyB, channel: 'comment', at: DEMO_NOW }] };
-    sample.bridged.add(`${f.from}>${f.to}`);
-    showFlag({ id: `b-${i}`, title: 'Sample bridge opened', description: `On a real space this comments on ${f.from} and ${f.to}, makes each owner watch the other side, and follows up in two days.`, type: 'success', isAutoDismiss: true });
-    data = sampleView();
-    render();
-    return;
+function renderAgent() {
+  const key = $('pg-agent').value;
+  if (!key) return;
+  const v = pg.agentView(sample, key);
+  $('pg-term').innerHTML = `<span class="c">&gt; implement ${esc(key)}</span>\n<span class="p">● Faultline · who-to-talk-to</span>(issueKey: "${esc(key)}")\n${esc(JSON.stringify({ consult: v.consult }, null, 2))}\n\n<span class="v">Agent: ${esc(v.verdict)}</span>`;
+}
+
+function addLink(e) {
+  e.preventDefault();
+  const from = $('pg-from').value;
+  const to = $('pg-to').value;
+  const r = pg.addLink(sample, from, to);
+  const t = pg.verdictText(r.verdict);
+  const out = $('pg-out');
+  out.hidden = false;
+  out.className = `verdict ${t.tone}`;
+  out.innerHTML = `<p><b>${esc(t.title)}</b></p>${t.body ? `<p>${esc(t.body)}</p>` : ''}${r.verdict.ok ? '<p class="muted small">The map and the list above now include it.</p>' : ''}`;
+  if (!r.verdict.ok) return;
+  sample = r.state;
+  ui.highlight = `${from}>${to}`;
+  data = pg.sampleView(sample);
+  render();
+  announce(t.title);
+  setTimeout(() => { ui.highlight = null; }, 2600);
+}
+
+function resetSample() {
+  epoch++;
+  sample = pg.createSample();
+  Object.assign(ui, { focus: null, highlight: null, healed: new Set() });
+  ui.expanded.clear();
+  $('pg-out').hidden = true;
+  data = pg.sampleView(sample);
+  render();
+  announce('The sample org is back to its starting state.');
+}
+
+async function copyTerm() {
+  const text = $('pg-term').textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    showFlag({ id: 'copied', title: 'Copied', type: 'success', isAutoDismiss: true });
+  } catch {
+    const r = document.createRange();
+    r.selectNodeContents($('pg-term'));
+    const s = getSelection();
+    s.removeAllRanges();
+    s.addRange(r);
+    showFlag({ id: 'copy', title: 'Text selected: press Cmd+C or Ctrl+C to copy', type: 'info', isAutoDismiss: true });
   }
-  const btn = document.querySelector(`[data-bridge="${i}"]`);
-  if (btn) { btn.disabled = true; btn.textContent = 'Opening…'; }
+}
+
+// ---------- actions ----------
+
+function announce(msg) {
+  $('live').textContent = '';
+  setTimeout(() => { $('live').textContent = msg; }, 50);
+}
+
+function setFocus(focus) {
+  ui.focus = focus;
+  hideTip();
+  keepFocus(() => { drawMap(); renderFocusChip(); renderFaults(); renderPairs(); });
+  if (focus) announce(`Showing only ${focusName()}.`);
+}
+
+const sameFocus = (a, b) => (a?.team ?? a?.pair) === (b?.team ?? b?.pair) && !!a?.team === !!b?.team;
+
+function toggleRow(key) {
+  if (ui.expanded.has(key)) ui.expanded.delete(key);
+  else ui.expanded.add(key);
+  keepFocus(renderFaults);
+}
+
+const faultCells = (d) => new Set(d.teamMatrix.filter((c) => c.gap === 'fault').map(cellKey));
+
+async function sampleBridge(key) {
+  const [from, to] = key.split('>');
+  const started = pg.startBridge(sample, from, to);
+  if (started.error) return;
+  const mine = epoch;
+  sample = started.state;
+  ui.expanded.add(key);
+  data = pg.sampleView(sample);
+  render();
+  announce(`Bridge opened: Faultline commented on ${from} and ${to}. Waiting for a reply.`);
+  await wait(reduced() ? 400 : 1600);
+  if (mine !== epoch || ui.mode !== 'sample') return;
+  const done = pg.finishBridge(sample, from, to);
+  if (done.state === sample) return;
+  const prev = data;
+  sample = done.state;
+  data = pg.sampleView(sample);
+  const before = faultCells(prev);
+  const after = faultCells(data);
+  ui.healed = new Set([...before].filter((k) => !after.has(k)));
+  render();
+  setTimeout(() => { ui.healed = new Set(); }, 2000);
+  announce(done.healed
+    ? `${done.replier} replied, so the owners are talking. Congruence ${pct(prev.congruence)} → ${pct(data.congruence)}.`
+    : `${done.replier} replied and owns the conversation. The work stays on the list while an agent owns it.`);
+}
+
+async function realBridge(key) {
+  const f = data.faultLines.find((x) => keyOf(x) === key);
+  if (!f) return;
+  ui.busy.add(key);
+  keepFocus(renderFaults);
   const res = await invoke('openBridge', { from: f.from, to: f.to }).catch((e) => ({ error: String(e) }));
-  if (res.error || res.ok === false) {
-    showFlag({ id: `e-${i}`, title: "Couldn't open the bridge", description: res.error ?? res.message, type: 'error', isAutoDismiss: true });
-    if (btn) { btn.disabled = false; btn.textContent = 'Try again'; }
+  ui.busy.delete(key);
+  if (res?.error || res?.ok === false) {
+    showFlag({ id: `e-${key}`, title: "Couldn't open the bridge", description: res.error ?? res.message, type: 'error', isAutoDismiss: true });
+    keepFocus(renderFaults);
     return;
   }
-  showFlag({ id: `b-${i}`, title: res.already ? 'Bridge already open' : 'Bridge opened', description: `Commented on ${f.from} and ${f.to}. Faultline checks back in two days.`, type: 'success', isAutoDismiss: true });
-  data.bridges = [...(data.bridges ?? []).filter((b) => !(b.from === f.from && b.to === f.to)), { from: f.from, to: f.to, status: res.bridge?.status ?? 'open' }];
-  renderFaults();
+  showFlag({ id: `b-${key}`, title: res.already ? 'Bridge already open' : 'Bridge opened', description: `Commented on ${f.from} and ${f.to}. Faultline checks back in two days.`, type: 'success', isAutoDismiss: true });
+  data.bridges = [...(data.bridges ?? []).filter((b) => !(b.from === f.from && b.to === f.to)),
+    { from: f.from, to: f.to, status: res.bridge?.status ?? 'open', openedAt: res.bridge?.openedAt ?? new Date().toISOString() }];
+  ui.expanded.add(key);
+  keepFocus(renderFaults);
+  announce(`Bridge opened on ${f.from} and ${f.to}.`);
 }
 
-function ask(i) {
-  const f = data.faultLines[i];
+function ask(key) {
+  const f = data.faultLines.find((x) => keyOf(x) === key);
+  if (!f) return;
   const prompt = data.sample
     ? `Explain the fault line ${f.from} blocks ${f.to} in the Northwind Pay sample, and what I should do about it.`
     : `Why is ${f.from} blocking ${f.to} a fault line, and what should I do about it?`;
@@ -193,28 +342,88 @@ function ask(i) {
 }
 
 function setMode(m) {
-  mode = m;
+  if (EMBED && m !== 'sample') return;
+  epoch++;
+  ui.mode = m;
+  ui.focus = null;
+  shownCong = null;
   for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === m));
   $('refresh').hidden = m === 'sample';
   load();
 }
 
+// ---------- tooltip ----------
+
+const tip = $('tip');
+function showTip(el, x, y) {
+  const label = el.getAttribute('aria-label');
+  if (!label) return;
+  tip.textContent = label.replace(/ (Show only this (pair|team)|Show all teams)\.$/, '');
+  tip.hidden = false;
+  const fig = $('mapfig').getBoundingClientRect();
+  const left = Math.min(x - fig.left + 14, fig.width - tip.offsetWidth - 6);
+  const top = Math.min(y - fig.top + 14, fig.height - tip.offsetHeight - 6);
+  tip.style.left = `${Math.max(6, left)}px`;
+  tip.style.top = `${Math.max(6, top)}px`;
+}
+function hideTip() { tip.hidden = true; }
+
+const target = (e) => e.target?.closest?.('[data-pair],[data-team]');
+$('map').addEventListener('mousemove', (e) => { const t = target(e); if (t) showTip(t, e.clientX, e.clientY); else hideTip(); });
+$('map').addEventListener('mouseleave', hideTip);
+$('map').addEventListener('focusin', (e) => { const t = target(e); if (!t) return; const r = t.getBoundingClientRect(); showTip(t, r.left + r.width / 2, r.top + r.height / 2); });
+$('map').addEventListener('focusout', hideTip);
+
+// ---------- events ----------
+
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('button, a');
-  if (!t) return;
-  if (t.dataset.open) { e.preventDefault(); if (!data?.sample) router.navigate(`/browse/${t.dataset.open}`); return; }
-  if (t.dataset.bridge !== undefined) openBridge(Number(t.dataset.bridge));
-  if (t.dataset.ask !== undefined) ask(Number(t.dataset.ask));
-  if (t.dataset.layer) {
-    layer = t.dataset.layer;
+  const t = e.target.closest('[data-team],[data-pair],[data-clear],button,a');
+  if (!t || !data && !t.dataset.mode && t.id !== 'try-sample') return;
+  const d = t.dataset;
+  if (d.team !== undefined) { const f = { team: d.team }; setFocus(sameFocus(ui.focus, f) ? null : f); return; }
+  if (d.pair !== undefined) { const f = { pair: d.pair }; setFocus(sameFocus(ui.focus, f) ? null : f); return; }
+  if (d.clear !== undefined || t.id === 'clear-filters') {
+    ui.highOnly = false;
+    $('high-only').checked = false;
+    setFocus(null);
+    return;
+  }
+  if (d.open) { e.preventDefault(); if (!data?.sample) router.navigate(`/browse/${d.open}`); return; }
+  if (d.toggle) { toggleRow(d.toggle); return; }
+  if (d.bridge) { if (data.sample) sampleBridge(d.bridge); else realBridge(d.bridge); return; }
+  if (d.ask) { ask(d.ask); return; }
+  if (d.layer) {
+    ui.layer = d.layer;
     for (const b of document.querySelectorAll('[data-layer]')) b.setAttribute('aria-pressed', String(b === t));
     if (data) drawMap();
+    return;
   }
-  if (t.dataset.mode) setMode(t.dataset.mode);
-  if (t.id === 'refresh') { invoke('refresh').catch(() => {}); load(true); }
+  if (d.mode) { setMode(d.mode); return; }
+  if (t.id === 'try-sample') { setMode('sample'); return; }
+  if (t.id === 'refresh') { invoke('refresh').catch(() => {}); load(true); return; }
+  if (t.id === 'pg-reset') { resetSample(); return; }
+  if (t.id === 'pg-copy') copyTerm();
 });
 
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { hideTip(); if (ui.focus) setFocus(null); return; }
+  const t = e.target;
+  if ((e.key === 'Enter' || e.key === ' ') && t?.closest?.('svg') && (t.dataset?.team !== undefined || t.dataset?.pair !== undefined)) {
+    e.preventDefault();
+    t.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  }
+});
+
+$('high-only').addEventListener('change', (e) => { ui.highOnly = e.target.checked; keepFocus(renderFaults); });
+$('show-covered').addEventListener('change', (e) => { ui.showCovered = e.target.checked; keepFocus(renderFaults); });
+$('add-link').addEventListener('submit', addLink);
+$('pg-agent').addEventListener('change', renderAgent);
+
 new ResizeObserver(() => data && drawMap()).observe($('mapfig'));
-view.theme.enable().catch(() => {});
-rovo.isEnabled().then((on) => { rovoOn = !!on; if (data) renderFaults(); }).catch(() => {});
+if (EMBED) {
+  for (const b of document.querySelectorAll('[data-mode]')) b.closest('.seg').hidden = true;
+  $('refresh').hidden = true;
+}
+view.theme?.enable?.().catch(() => {});
+rovo.isEnabled().then((on) => { rovoOn = !!on; if (data) keepFocus(renderFaults); }).catch(() => {});
 load().then(maybeProbe); // the probe runs in development builds only
