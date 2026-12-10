@@ -61,11 +61,17 @@ If it prints EMPTY or PARTIAL, seed the Northwind Pay scenario with `node seed/s
 ### The UI, without Jira
 
 ```bash
-npm run demo      # demo/dist/index.html: the real space page on the sample org, plus a simulated work item and Broker chat
-npm run test:ui   # clicks through the space page (real, sample, empty) and the demo in headless Chrome; screenshots in test/ui/out/
+npm run demo          # demo/dist/index.html: the real space page on the sample org, plus a simulated work item and Broker chat
+npm run test:ui       # clicks through the space page (real, sample, empty, slow, failing and messy data) and the demo in headless Chrome; screenshots in test/ui/out/
+npm run demo:deploy   # builds the demo and deploys it to Vercel production (project faultline-demo)
+node test/ui/run.mjs --demo-url https://faultline-demo-gamma.vercel.app   # the demo checks, against the deployed site
 ```
 
 `test:ui` needs Google Chrome or Chromium installed (set `CHROME=/path/to/chrome` if it isn't found). It uses no npm packages beyond esbuild: it drives Chrome over the DevTools protocol with Node's built-in WebSocket.
+
+The public demo is https://faultline-demo-gamma.vercel.app. It carries `noindex` until the submission. Its Vercel project is not connected to Git on purpose: a push never redeploys it, only `npm run demo:deploy` does (the first time, `vercel link --yes --scope <team> --project faultline-demo --cwd demo/dist`).
+
+Every page shows "Build <hash>" in its footer: a hash of the bundle, so you can tell a fresh deploy from a cached page. When something fails in Jira, `forge logs -e development` has a `FAULTLINE_ERROR` line (a resolver failed) or a `FAULTLINE_CLIENT_ERROR` line (the page itself failed), with ids and emails scrubbed.
 
 ### Coding agents (MCP bonus)
 
