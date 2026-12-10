@@ -115,6 +115,7 @@ try {
     await b.click('[data-mode="sample"]');
     await b.waitFor('!document.getElementById("playground").hidden && !document.getElementById("sample-banner").hidden');
     startCong = await text('#cong');
+    ok(await b.evaluate('getComputedStyle(document.getElementById("refresh")).display === "none"'), 'Refresh is not shown for sample data');
     ok(await count('#map g.team') === 5, 'five sample teams');
     ok((await text('#pg-term')).includes('Mei Chen'), 'the agent view names Mei Chen for PAY-142');
   });
@@ -178,7 +179,8 @@ try {
     await step('demo: the page runs the same app in sample mode', async () => {
       await b.waitFor('document.querySelector("#faults .fl")');
       ok(await count('#map g.team') === 5, 'five teams');
-      ok(await b.evaluate('document.querySelector("[data-mode]").closest(".seg").hidden'), 'no "This space" switch');
+      ok(await b.evaluate('getComputedStyle(document.querySelector("[data-mode]").closest(".seg")).display === "none"'), 'no "This space" switch on screen');
+      ok(await b.evaluate('getComputedStyle(document.getElementById("refresh")).display === "none"'), 'no Refresh button on screen');
     });
     await step('demo: the simulated work-item panel opens a bridge and heals the map', async () => {
       const before = await text('#cong');

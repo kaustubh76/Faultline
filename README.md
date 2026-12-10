@@ -58,6 +58,15 @@ ATLASSIAN_SITE=https://<demo-site>.atlassian.net ATLASSIAN_EMAIL=<you> ATLASSIAN
 
 If it prints EMPTY or PARTIAL, seed the Northwind Pay scenario with `node seed/seed.mjs` (instructions at the top of that file; it creates the spaces, work items, links and persona comments).
 
+### The UI, without Jira
+
+```bash
+npm run demo      # demo/dist/index.html: the real space page on the sample org, plus a simulated work item and Broker chat
+npm run test:ui   # clicks through the space page (real, sample, empty) and the demo in headless Chrome; screenshots in test/ui/out/
+```
+
+`test:ui` needs Google Chrome or Chromium installed (set `CHROME=/path/to/chrome` if it isn't found). It uses no npm packages beyond esbuild: it drives Chrome over the DevTools protocol with Node's built-in WebSocket.
+
 ### Coding agents (MCP bonus)
 
 1. Atlassian Administration > Apps > Sites > your site > Connected apps > Faultline: turn its tools on (off by default).
