@@ -3,6 +3,7 @@ import ResolverModule from '@forge/resolver';
 // @forge/resolver is CommonJS; in this ES-module app its default import can be the exports object.
 const Resolver = ResolverModule.default ?? ResolverModule;
 import { recomputeSpace, activeSpaces, enqueue, checkBridges } from '../service.js';
+import { heartbeat } from '../heartbeat.js';
 
 /** Queue consumer (declared with resolver + method): full recompute of one space. */
 const consumer = new Resolver();
@@ -14,6 +15,8 @@ export const recomputeResolver = consumer.getDefinitions();
 /** Hourly: follow up open bridges, and keep viewed spaces fresh. */
 export async function hourly() {
   const report = await checkBridges();
-  for (const pk of await activeSpaces()) await enqueue(pk);
+  const active = await activeSpaces();
+  for (const pk of active) await enqueue(pk);
+  await heartbeat({ bridges: report.length, activeSpaces: active.length }); // Day-1 probe, removed in Phase 2
   return { bridges: report.length };
 }
