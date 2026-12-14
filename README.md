@@ -73,6 +73,17 @@ The public demo is https://faultline-demo-gamma.vercel.app. It carries `noindex`
 
 Every page shows "Build <hash>" in its footer: a hash of the bundle, so you can tell a fresh deploy from a cached page. When something fails in Jira, `forge logs -e development` has a `FAULTLINE_ERROR` line (a resolver failed) or a `FAULTLINE_CLIENT_ERROR` line (the page itself failed), with ids and emails scrubbed.
 
+### The small real cast (live demo data)
+
+A provisioned demo site's sample comments are written by an app account, so Faultline (which only counts people) finds no conversation in them. `seed/cast.mjs` adds a small real story in three spaces, NW Payments, NW Identity and NW Platform: you plus two persona accounts, five work items, five comments, two links. It produces a real fault line with a bridge person, a covered dependency, and a live "open a bridge, reply, Connected" moment.
+
+1. Create two Atlassian accounts (email aliases work), invite them to the site with Jira access, give them persona display names (Mei Chen, Priya Nair), and create an API token for each and for yourself.
+2. `cp seed/cast.example.json seed/cast.json` and fill it in. It is gitignored; the script never prints tokens.
+3. `npm run cast -- --dry-run`, then `npm run cast`. It refuses to seed twice; `npm run cast -- reset` deletes everything it made.
+4. For the demo: open a bridge on the fault line, then `npm run cast -- reply` (Mei answers you) and answer her, then Refresh.
+
+`test/cast.test.js` runs the same script against the mock Jira and checks the story with the real engine.
+
 ### Coding agents (MCP bonus)
 
 1. Atlassian Administration > Apps > Sites > your site > Connected apps > Faultline: turn its tools on (off by default).

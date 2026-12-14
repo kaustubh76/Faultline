@@ -29,7 +29,8 @@ export function startMockJira() {
       reporter: i.reporter ? { accountId: i.reporter, displayName: nameOf(i.reporter) } : null,
       status: { name: i.done ? 'Done' : 'In Progress', statusCategory: { key: i.done ? 'done' : 'indeterminate' } },
       duedate: i.duedate ?? null,
-      priority: { name: 'High' },
+      priority: { name: i.priority ?? 'High' },
+      labels: i.labels ?? [],
       project: { key: i.project, id: projects.get(i.project)?.id, name: projects.get(i.project)?.name },
       updated: i.updated,
       issuelinks: links.flatMap((l) =>
@@ -50,6 +51,7 @@ export function startMockJira() {
       return all.filter((i) => i.assignee === id || i.reporter === id || (watchers.get(i.key) ?? []).includes(id))
         .sort((a, b) => (b.updated > a.updated ? 1 : -1));
     }
+    if ((m = jql.match(/^labels = ([\w-]+)/))) return all.filter((i) => (i.labels ?? []).includes(m[1]));
     const linked = (i) => links.some((l) => l.inward === i.key || l.outward === i.key);
     if ((m = jql.match(/^project = (\w+) AND issueLinkType is not EMPTY/))) return all.filter((i) => i.project === m[1] && linked(i) && !(/statusCategory != Done/.test(jql) && i.done));
     if (/^issueLinkType is not EMPTY/.test(jql)) return all.filter(linked);
@@ -78,7 +80,8 @@ export function startMockJira() {
         if (!projects.has(pk)) return send(400, { errors: { project: 'no such project' } });
         const n = [...issues.values()].filter((i) => i.project === pk).length + 1;
         const i = { id: String(++seq), key: `${pk}-${n}`, project: pk, summary: data.fields.summary, duedate: data.fields.duedate,
-          assignee: data.fields.assignee?.accountId, reporter: me.accountId, updated: new Date(Date.now() - seq * 1000).toISOString() };
+          assignee: data.fields.assignee?.accountId, reporter: me.accountId, updated: new Date(Date.now() - seq * 1000).toISOString(),
+          priority: data.fields.priority?.name, labels: data.fields.labels ?? [] };
         issues.set(i.key, i);
         return send(201, { key: i.key, id: i.id });
       }
@@ -111,8 +114,19 @@ export function startMockJira() {
         }
         return send(200, { comments: comments.get(m[1]) ?? [] });
       }
+      if ((m = p.match(/^\/rest\/api\/3\/issue\/([\w-]+)\/transitions$/))) {
+        if (req.method === 'POST') { const i = issues.get(m[1]); if (i) i.status = 'In Progress'; return send(204); }
+        return send(200, { transitions: [{ id: '21', name: 'In Progress', to: { name: 'In Progress' } }] });
+      }
       if ((m = p.match(/^\/rest\/api\/3\/issue\/([\w-]+)$/))) {
         const i = issues.get(m[1]);
+        if (req.method === 'DELETE') {
+          if (!i) return send(404, {});
+          issues.delete(m[1]);
+          for (let k = links.length - 1; k >= 0; k--) if (links[k].inward === m[1] || links[k].outward === m[1]) links.splice(k, 1);
+          comments.delete(m[1]);
+          return send(204);
+        }
         return i ? send(200, issueJson(i)) : send(404, {});
       }
       if (p === '/rest/api/3/search/jql' && req.method === 'POST') {

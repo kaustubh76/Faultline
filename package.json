@@ -12,6 +12,7 @@
     "test": "node --test test/*.test.js",
     "test:ui": "node scripts/build-ui.mjs && node test/ui/build.mjs && node demo/build.mjs && node test/ui/run.mjs",
     "seed": "node seed/seed.mjs",
+    "cast": "node seed/cast.mjs",
     "inspect": "node scripts/inspect-site.mjs",
     "forge": "forge",
     "lint": "forge lint",

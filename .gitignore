@@ -6,3 +6,4 @@ seed/users.json
 *.log
 .DS_Store
 test/ui/out/
+seed/cast.json

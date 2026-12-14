@@ -1,0 +1,6 @@
+{
+  "site": "https://one-atlas-dzhu.atlassian.net",
+  "you": { "email": "your-login@example.com", "token": "an API token from id.atlassian.com, for your account" },
+  "mei": { "email": "persona-1-login@example.com", "token": "an API token for persona 1 (display name: Mei Chen)" },
+  "priya": { "email": "persona-2-login@example.com", "token": "an API token for persona 2 (display name: Priya Nair)" }
+}
