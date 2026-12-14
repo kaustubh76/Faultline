@@ -12,7 +12,7 @@
 import { searchIssues, getComments, toWorkItem, linksOf, interactionsFromComments, egoJql } from './jira.js';
 import { withTimeout } from './timeout.js';
 
-const TEAMS_SKIPPED = "Atlassian Teams couldn't be read, so each space stands in for a team."; // same text as twg.js TEAMS_NOTE
+const TEAMS_SKIPPED = "Atlassian Teams aren't available to Faultline on this site, so each space stands in for a team."; // same text as twg.js TEAMS_NOTE
 const TWG_MS = 5000; // one graph lookup, however many pages and retries it needs
 
 export const BUDGETS = {

@@ -17,7 +17,7 @@ import { scrub, logLine } from '../log.js';
 
 const PREFIX = 'faultline_';
 const CALL_MS = 5000;
-export const TEAMS_NOTE = "Atlassian Teams couldn't be read, so each space stands in for a team.";
+export const TEAMS_NOTE = "Atlassian Teams aren't available to Faultline on this site, so each space stands in for a team.";
 
 const Q = {
   teamsBySpace: `query ${PREFIX}teamsBySpace($spaceAri: ID!, $first: Int, $after: String) {
@@ -36,13 +36,20 @@ const Q = {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function failed(notes, name, message) {
+/**
+ * A failed team query logs once, adds one plain note, and trips the request's circuit breaker:
+ * on a site where the teams service refuses (14 Dec: 403), asking again for every owner only
+ * costs time.
+ */
+function failed(notes, name, message, io) {
   logLine('FAULTLINE_TWG', { query: name, message: scrub(message) }, 'warn');
   if (!notes.includes(TEAMS_NOTE)) notes.push(TEAMS_NOTE);
+  if (io) io.dead = true;
   return null;
 }
 
 async function call(name, variables, notes, io) {
+  if (io.dead) return null;
   for (let attempt = 0; attempt < 3; attempt++) {
     let res;
     let body;
@@ -50,14 +57,14 @@ async function call(name, variables, notes, io) {
       res = await withTimeout(io.gql(Q[name], variables, `${PREFIX}${name}`), io.ms ?? CALL_MS, `Teamwork Graph ${name}`);
       body = await res.json().catch(() => ({}));
     } catch (e) {
-      return failed(notes, name, e?.message ?? e);
+      return failed(notes, name, e?.message ?? e, io);
     }
     const rateLimited = res.status === 429 || (body.errors ?? []).some((e) => /RATE_LIMIT/i.test(JSON.stringify(e)));
     if (rateLimited) { await sleep(400 * 2 ** attempt); continue; }
-    if (body.errors?.length) return failed(notes, name, body.errors[0].message ?? 'error');
+    if (body.errors?.length) return failed(notes, name, body.errors[0].message ?? 'error', io);
     return body.data ? Object.values(body.data)[0] : null;
   }
-  return failed(notes, name, 'rate limited');
+  return failed(notes, name, 'rate limited', io);
 }
 
 async function all(name, variables, notes, io, maxPages = 4) {
@@ -76,10 +83,13 @@ async function all(name, variables, notes, io, maxPages = 4) {
 const forgeGql = (query, variables, operationName) => api.asUser().requestTeamworkGraph(query, variables, operationName);
 
 /** Atlassian teams linked to a Jira space (project). */
-const IO = { gql: forgeGql };
-export const teamsBySpace = (spaceAri, notes, io = IO) => all('teamsBySpace', { spaceAri }, notes, io);
-export const teamMembers = (teamAri, notes, io = IO) => all('teamMembers', { teamAri }, notes, io);
-export const userTeams = (userId, notes, io = IO) => all('userTeams', { userId }, notes, io);
+// A fresh io per call unless the caller shares one (an enricher shares one per request).
+export const teamsBySpace = (spaceAri, notes, io = { gql: forgeGql }) => all('teamsBySpace', { spaceAri }, notes, io);
+export const teamMembers = (teamAri, notes, io = { gql: forgeGql }) => all('teamMembers', { teamAri }, notes, io);
+export const userTeams = (userId, notes, io = { gql: forgeGql }) => all('userTeams', { userId }, notes, io);
+
+/** atlassianUserInTeams wants the user's ARI, not a bare account id ("Invalid ARI", 14 Dec). */
+export const userAri = (accountId) => (String(accountId).startsWith('ari:') ? String(accountId) : `ari:cloud:identity::user/${accountId}`);
 
 /** ARI for a Jira space (project). */
 export const spaceAri = (cloudId, projectId) => `ari:cloud:jira:${cloudId}:project/${projectId}`;
@@ -100,7 +110,7 @@ export function twgEnricher({ cloudId, cache, gql = forgeGql, callMs = CALL_MS }
       return found?.[0] ? { id: found[0].id, name: found[0].displayName } : null;
     },
     async forPerson(accountId) {
-      const tms = await memo(`twg:userTeams:${accountId}`, () => userTeams(accountId, notes, io));
+      const tms = await memo(`twg:userTeams:${accountId}`, () => userTeams(userAri(accountId), notes, io));
       return { teams: (tms ?? []).map((t) => ({ id: t.id, name: t.displayName })), interactions: [] };
     },
   };

@@ -5,6 +5,7 @@
  * account ids or comment text.
  */
 import api from '@forge/api';
+import { scrub } from './log.js';
 
 const TEAM = '... on AtlassianTeam { id }';
 
@@ -36,9 +37,16 @@ export async function probeResolver({ payload, context }) {
     userInTeams_accountId: await backendGql('atlassianUserInTeams', 'userId: $userId', { userId: context.accountId }),
     userInTeams_ari: await backendGql('atlassianUserInTeams', 'userId: $userId', { userId: `ari:cloud:identity::user/${context.accountId}` }),
   };
-  const line = JSON.stringify({ at: new Date().toISOString(), browser: payload, backend });
-  console.log(`FAULTLINE_PROBE ${line.slice(0, 30000)}`);
+  console.log(probeLine({ at: new Date().toISOString(), browser: payload, backend }));
   return { ok: true };
+}
+
+/**
+ * The one FAULTLINE_PROBE line. Error texts from Jira and the graph can quote account ids or
+ * resource ids (14 Dec: an "Invalid ARI" error did), so the whole line is scrubbed.
+ */
+export function probeLine(report) {
+  return `FAULTLINE_PROBE ${scrub(JSON.stringify(report), 30000)}`;
 }
 
 /** S4: the shape of an event or action payload. Key names, ids and flags only. */

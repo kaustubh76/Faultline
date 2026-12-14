@@ -28,3 +28,28 @@ test('Teamwork Graph: retries after a rate limit, then gives up with one plain n
   try { assert.equal(await limited.teamForSpace({ id: '1' }), null); } finally { console.warn = saved; }
   assert.deepEqual(limited.notes, [TEAMS_NOTE]);
 });
+
+test('Teamwork Graph: a person is asked for by user ARI, not bare account id', async () => {
+  const seen = [];
+  const gql = async (_q, v) => { seen.push(v.userId); return page([]); };
+  await twgEnricher({ cloudId: 'c', gql }).forPerson('712020:abc');
+  assert.deepEqual(seen, ['ari:cloud:identity::user/712020:abc']);
+});
+
+test('Teamwork Graph: after one refusal the request stops asking (circuit breaker)', async () => {
+  let calls = 0;
+  const refusing = async () => { calls++; return { status: 200, json: async () => ({ errors: [{ message: 'The underlying service teamsV2 status code is: 403' }] }) }; };
+  const twg = twgEnricher({ cloudId: 'c', gql: refusing });
+  const saved = console.warn;
+  console.warn = () => {};
+  try {
+    assert.equal(await twg.teamForSpace({ id: '1' }), null);
+    for (const id of ['a', 'b', 'c']) assert.deepEqual((await twg.forPerson(id)).teams, []);
+  } finally { console.warn = saved; }
+  assert.equal(calls, 1, 'one call, not one per owner');
+  assert.deepEqual(twg.notes, [TEAMS_NOTE]);
+  const fresh = twgEnricher({ cloudId: 'c', gql: refusing });
+  console.warn = () => {};
+  try { await fresh.teamForSpace({ id: '1' }); } finally { console.warn = saved; }
+  assert.equal(calls, 2, 'a new request (new enricher) tries again');
+});

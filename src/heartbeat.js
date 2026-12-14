@@ -10,12 +10,15 @@
  *   selftest-1 B. best effort: does the site list Faultline's UI modules? (13 Dec: no scope.)
  *   selftest-2 S1. what does the seeded data hold? collect + analyse per software space, as the
  *      app, logged as counts, work item keys and risks only (FAULTLINE_S1).
+ *   selftest-3 S1b. who wrote the seeded comments? Author account types and how many threads
+ *      have two or more human authors, in MOBL and MC (FAULTLINE_S1B, counts only).
  */
 import api, { route, getAppContext } from '@forge/api';
 import { store } from './data/cache.js';
 import { forgeClient } from './data/client.js';
 import { collect } from './data/collect.js';
 import { analyse } from './engine/faultline.js';
+import { mentionsIn, isFaultlineComment } from './data/jira.js';
 
 const APP = 'bc746c7d-ea02-4923-90db-b8e49ec83118';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -54,6 +57,39 @@ export async function selfTest(cloudId) {
     console.log(`FAULTLINE_SELFTEST ${JSON.stringify(out)}`);
   });
   await once('selftest-2', s1Test);
+  await once('selftest-3', talkTest);
+}
+
+/** S1b: is the seeded conversation written by people, or by an app? Counts only. */
+async function talkTest() {
+  const found = await jira(route`/rest/api/3/search/jql`, {
+    method: 'POST',
+    body: JSON.stringify({ jql: 'project in (MOBL, MC) AND issueLinkType is not EMPTY ORDER BY updated DESC', fields: ['summary'], maxResults: 40 }),
+  });
+  const keys = (found.body.issues ?? []).map((i) => i.key);
+  const byType = {};
+  const humans = new Set();
+  let comments = 0; let threads = 0; let twoHumans = 0; let humanMentions = 0; let faultline = 0;
+  for (const key of keys) {
+    const res = await jira(route`/rest/api/3/issue/${key}/comment?maxResults=100`);
+    const list = res.body.comments ?? [];
+    if (!list.length) continue;
+    threads++;
+    const here = new Set();
+    for (const c of list) {
+      comments++;
+      const type = c.author?.accountType ?? 'none';
+      byType[type] = (byType[type] ?? 0) + 1;
+      if (isFaultlineComment(c)) faultline++;
+      if (type === 'atlassian' && c.author?.accountId) {
+        here.add(c.author.accountId);
+        humans.add(c.author.accountId);
+        for (const m of mentionsIn(c.body)) if (m !== c.author.accountId) humanMentions++;
+      }
+    }
+    if (here.size >= 2) twoHumans++;
+  }
+  console.log(`FAULTLINE_S1B ${JSON.stringify({ searched: keys.length, threads, comments, byType, faultline, humanAuthors: humans.size, threadsWithTwoHumans: twoHumans, humanMentions })}`);
 }
 
 /** S1: what Faultline finds on the seeded data, per software space, as the page would see it. */
