@@ -3,11 +3,12 @@
  * the browser with the real engine. Pure state transitions; nothing touches Jira.
  * Shared by the space page (Sample org mode) and the demo site.
  */
-import { analyse, whoToTalkTo } from '../engine/faultline.js';
+import { analyse } from '../engine/faultline.js';
 import { demoSnapshot, DEMO_NOW } from '../engine/scenario.js';
 import { summarise } from '../summary.js';
 import { bridgeComment, bridgeParties } from '../bridge.js';
 import { newLinkFault, RISK_TO_COMMENT } from '../triggers/score-link.js';
+import { consultAnswer } from '../actions/answers.js';
 
 export { DEMO_NOW };
 const key = (from, to) => `${from}>${to}`;
@@ -129,14 +130,8 @@ export function verdictText(v) {
 }
 
 /** What a coding agent gets from the who-to-talk-to tool before changing a work item. */
+/** What the who-to-talk-to tool answers for a sample work item: the same code as the real tool. */
 export function agentView(state, issueKey) {
-  const consult = whoToTalkTo(state.snap, [issueKey], { now: DEMO_NOW }).sort((x, y) => y.risk - x.risk);
-  const who = (o) => (o.ownerIsAgent && o.accountable ? `${o.accountable}, accountable for the agent's ${o.workItem}` : `${o.owner} (${o.workItem})`);
-  const urgent = consult.filter((o) => o.risk >= RISK_TO_COMMENT);
-  const verdict = urgent.length
-    ? `Before I change code for ${issueKey}, I should check with ${urgent.map(who).join(' and ')}: there's little or no recent contact on that dependency.`
-    : consult.length
-      ? `The dependencies of ${issueKey} are covered by recent conversation, so I can go ahead.`
-      : `${issueKey} has no dependencies, so I can go ahead.`;
+  const { consult, verdict } = consultAnswer(state.snap, issueKey, { now: DEMO_NOW });
   return { request: { tool: 'who-to-talk-to', issueKey }, consult, verdict };
 }

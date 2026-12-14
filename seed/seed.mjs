@@ -47,10 +47,10 @@ const adf = (text, mentionId) => ({
 
 const LINES = [
   'Picked this up, starting with the migration plan.',
-  'Can you review the approach in the linked page?',
-  'Pushed a first pass, PR is up.',
-  'Left a couple of comments on the PR.',
-  'Looks good to me, merging after CI.',
+  'Can you check the approach in the description?',
+  'First pass is done, details are in the work item.',
+  'Left a couple of questions above.',
+  'Looks good to me, closing this out after testing.',
   'Moving the sync to Thursday.',
 ];
 
@@ -130,7 +130,7 @@ async function main() {
   const RECENT_DAYS = 45;
   const ageDays = (at) => (Date.parse(DEMO_NOW) - Date.parse(at)) / 86400000;
   for (const it of buildInteractions()) {
-    if (!['comment', 'mention', 'pr_review'].includes(it.channel)) continue; // meetings come from calendars
+    if (!['comment', 'mention'].includes(it.channel)) continue; // Jira signals only
     const old = ageDays(it.at) > RECENT_DAYS;
     const ua = cfg.users[it.a];
     const ub = cfg.users[it.b];

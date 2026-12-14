@@ -52,6 +52,13 @@ export async function issueView({ key, cloudId }, { client = forgeClient('user')
   };
 }
 
+/** One work item and its dependencies, as the user (Rovo actions and MCP tools). */
+export async function itemSnapshot({ key, cloudId }, { client = forgeClient('user'), twg = enricher(cloudId), budget = BUDGETS.action } = {}) {
+  checkKey(key);
+  const { snapshot, notes } = await collect({ client, jql: `key = ${key}`, twg, budget });
+  return { snapshot, notes: merge(notes, twg) };
+}
+
 /**
  * Space page and find-fault-lines: as the viewer. A result less than 15 minutes old is kept
  * for that viewer only (space:<key>:<accountId>, with a KVS expiry); Refresh forces a new read.

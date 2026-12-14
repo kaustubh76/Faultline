@@ -31,12 +31,12 @@ modules:
   action:
     - key: find-fault-lines
       name: Find fault lines
-      function: actions
+      function: fn-find-fault-lines
       actionVerb: GET
       description: |
-        Lists cross-team dependencies in a Jira space where the assignees have little or no
-        recent communication (comments, PR reviews, meetings). Returns a congruence score,
-        each fault line with a 0-100 risk, an explanation and a suggested bridge person.
+        Lists dependencies in a Jira space whose owners have little recent contact in Jira
+        (comment threads and @mentions, 90 days): congruence score, and each open fault line
+        with a 0-100 risk, an explanation and a bridge person.
       inputs:
         projectKey:
           title: Jira space key
@@ -44,39 +44,57 @@ modules:
           required: false
           description: Key of the Jira space to analyse, for example PAY. Leave empty for
             the current context.
+        dataset:
+          title: Dataset
+          type: string
+          required: false
+          description: Leave empty for this Jira site. Use "sample" for Northwind Pay, the fictional
+            sample org that ships with Faultline (answers are labelled as sample data).
     - key: check-coordination
       name: Check coordination
-      function: actions
+      function: fn-check-coordination
       actionVerb: GET
       description: |
         For one work item, returns every dependency it has, who owns the other side, whether
-        the two people actually communicate, the risk, and who can bridge them.
+        the two owners are in recent contact in Jira, the risk, and who can bridge them.
       inputs:
         issueKey:
           title: Work item key
           type: string
           required: true
           description: Jira work item key, for example PAY-142.
+        dataset:
+          title: Dataset
+          type: string
+          required: false
+          description: Leave empty for this Jira site. Use "sample" for Northwind Pay, the fictional
+            sample org that ships with Faultline (answers are labelled as sample data).
     - key: who-to-talk-to
       name: Who to talk to
-      function: actions
+      function: fn-who-to-talk-to
       actionVerb: GET
       description: |
         Before changing a work item or its code, returns the people a developer or coding agent
-        should consult, ranked by dependency risk. Designed to be called by coding agents over MCP.
+        should consult, ranked by dependency risk, with a one-line verdict. Built for MCP.
       inputs:
         issueKey:
           title: Work item key
           type: string
           required: true
           description: Jira work item key the change relates to.
+        dataset:
+          title: Dataset
+          type: string
+          required: false
+          description: Leave empty for this Jira site. Use "sample" for Northwind Pay, the fictional
+            sample org that ships with Faultline (answers are labelled as sample data).
     - key: open-bridge
       name: Open a bridge
-      function: actions
+      function: fn-open-bridge
       actionVerb: CREATE
       description: |
         Opens a bridge on a fault line: comments on both work items, mentions both owners and the
-        suggested bridge person, and proposes a short sync.
+        suggested bridge person, and proposes a short sync. Only after the person confirms.
       inputs:
         fromKey:
           title: Blocking work item
@@ -109,8 +127,14 @@ modules:
   function:
     - key: resolver
       handler: resolvers/index.handler
-    - key: actions
-      handler: actions/index.handler
+    - key: fn-find-fault-lines
+      handler: actions/index.findFaultLines
+    - key: fn-check-coordination
+      handler: actions/index.checkCoordination
+    - key: fn-who-to-talk-to
+      handler: actions/index.whoToTalkTo
+    - key: fn-open-bridge
+      handler: actions/index.openBridge
     - key: on-link
       handler: triggers/issuelink.run
     - key: hourly
@@ -134,6 +158,14 @@ permissions:
     - read:graph:team:atlassian
     - read:graph:issue-comment:jira
 app:
+  rovo:
+    tag: fltline
+    description: Finds Jira dependencies whose owners aren't talking, and who should talk before work starts
+    keywords:
+      - dependencies
+      - coordination
+      - fault-lines
+      - teams
   runtime:
     name: nodejs26.x
   id: ari:cloud:ecosystem::app/bc746c7d-ea02-4923-90db-b8e49ec83118

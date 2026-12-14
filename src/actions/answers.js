@@ -1,0 +1,80 @@
+/**
+ * What each Rovo action / MCP tool answers, built from engine output. Pure (no Forge), shared by
+ * the Jira path (src/actions/index.js), the sample dataset (src/actions/sample.js) and the
+ * space page's coding-agent preview, so all three say the same thing.
+ */
+import { analyse, whoToTalkTo, OPEN_RISK, HIGH_RISK } from '../engine/faultline.js';
+
+const pct = (x) => `${Math.round(x * 100)}%`;
+const verb = (type) => (type === 'relates' ? 'relates to' : 'blocks');
+export const SAMPLE_NOTE = 'Sample data: Northwind Pay, a fictional org that ships with Faultline. Not your Jira.';
+
+/** find-fault-lines, from a summarise() view. Lists open fault lines only (risk 30+). */
+export function faultLinesAnswer(view, { space = null, sample = false } = {}) {
+  const open = view.faultLines.filter((f) => f.risk >= OPEN_RISK);
+  return {
+    ...(sample ? { dataset: 'sample', note: SAMPLE_NOTE } : {}),
+    space,
+    congruence: pct(view.congruence),
+    dependencies: view.requirements,
+    openFaultLines: open.length,
+    computedAt: view.computedAt,
+    faultLines: open.slice(0, 8).map((f) => ({
+      dependency: `${f.from} ${verb(f.linkType)} ${f.to}`,
+      risk: f.risk,
+      state: f.state,
+      due: f.due,
+      explanation: f.explanation,
+      bridge: f.bridge,
+      ...(f.state === 'agent-owned' ? { accountableHuman: f.steward ?? 'not known yet' } : {}),
+    })),
+    openBridges: view.bridges ?? [],
+    notes: view.notes ?? [],
+  };
+}
+
+/** check-coordination: every dependency of one work item, how its owners coordinate, and the risk. */
+export function coordinationAnswer(snapshot, key, opts = {}) {
+  const r = analyse(snapshot, opts);
+  const name = (id) => snapshot.people.find((p) => p.id === id)?.name ?? 'Unassigned';
+  const dependencies = r.requirements
+    .filter((q) => q.from === key || q.to === key)
+    .sort((x, y) => y.risk - x.risk)
+    .map((q) => {
+      const fault = r.faultLines.find((f) => f.from === q.from && f.to === q.to);
+      return {
+        dependency: `${q.from} ${verb(q.link.type)} ${q.to}`,
+        otherSide: q.from === key ? q.to : q.from,
+        owners: [name(q.a), name(q.b)],
+        coordination: q.state,
+        risk: q.risk,
+        open: q.risk >= OPEN_RISK,
+        explanation: fault && q.coverage < 1 ? fault.explanation : 'The two owners are in recent contact.',
+        bridge: q.broker ? name(q.broker.id) : null,
+        ...(q.state === 'agent-owned' ? { accountableHuman: q.steward ? name(q.steward.id) : 'not known yet' } : {}),
+      };
+    });
+  const open = dependencies.filter((d) => d.open).length;
+  return {
+    workItem: key,
+    summary: dependencies.length ? `${open} of ${dependencies.length} dependencies need attention.` : `${key} has no dependencies.`,
+    dependencies,
+  };
+}
+
+/** The one-line verdict a coding agent gives before changing code for a work item. */
+export function agentVerdict(key, consult) {
+  const who = (o) => (o.ownerIsAgent ? (o.accountable ? `${o.accountable}, accountable for the agent's ${o.workItem}` : `the team that owns the agent's ${o.workItem}`) : `${o.owner} (${o.workItem})`);
+  const urgent = consult.filter((o) => o.risk >= HIGH_RISK);
+  if (urgent.length) return `Before I change code for ${key}, I should check with ${urgent.map(who).join(' and ')}: there's little or no recent contact on that dependency.`;
+  if (consult.some((o) => o.risk >= OPEN_RISK)) return `${key} has a dependency worth a quick check with ${consult.filter((o) => o.risk >= OPEN_RISK).map(who).join(' and ')}, but nothing blocking.`;
+  return consult.length ? `The dependencies of ${key} are covered by recent conversation, so I can go ahead.` : `${key} has no dependencies, so I can go ahead.`;
+}
+
+/** who-to-talk-to: the people to consult before changing a work item, riskiest first. */
+export function consultAnswer(snapshot, key, opts = {}) {
+  const consult = whoToTalkTo(snapshot, [key], opts)
+    .sort((a, b) => b.risk - a.risk)
+    .map((o) => (o.ownerIsAgent && !o.accountable ? { ...o, accountable: 'not known yet' } : o));
+  return { workItem: key, consult, verdict: agentVerdict(key, consult.map((o) => (o.accountable === 'not known yet' ? { ...o, accountable: null } : o))) };
+}

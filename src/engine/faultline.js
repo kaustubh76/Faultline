@@ -21,6 +21,10 @@ export const CHANNEL_WEIGHTS = {
 
 export const LINK_WEIGHTS = { blocks: 1.0, depends: 0.9, relates: 0.4 };
 
+/** One definition everywhere (page, panel, Broker, MCP): a fault line is "open" from risk 30. */
+export const OPEN_RISK = 30;
+export const HIGH_RISK = 70;
+
 export const DEFAULTS = {
   now: null,            // ISO string; defaults to Date.now()
   windowDays: 90,       // ignore interactions older than this

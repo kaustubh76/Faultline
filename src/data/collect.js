@@ -18,6 +18,8 @@ const TWG_MS = 5000; // one graph lookup, however many pages and retries it need
 export const BUDGETS = {
   panel: { seed: 20, people: 12, egoPerPerson: 12, threads: 90, ms: 18000 },
   page: { seed: 60, people: 25, egoPerPerson: 10, threads: 150, ms: 20000 },
+  // Rovo actions and MCP tools: answer well inside the time Rovo Chat waits.
+  action: { seed: 40, people: 15, egoPerPerson: 8, threads: 100, ms: 12000 },
   background: { seed: 300, people: 80, egoPerPerson: 25, threads: 1200, ms: 600000 },
 };
 

@@ -66,7 +66,7 @@ function App() {
       </Stack>
     );
   }
-  if (!data) return <Spinner label="Reading the Teamwork Graph" />;
+  if (!data) return <Spinner label="Reading dependencies and Jira conversations" />;
   if (!data.dependencies) return <Text>No dependencies on this work item, so nothing to coordinate.</Text>;
 
   return (

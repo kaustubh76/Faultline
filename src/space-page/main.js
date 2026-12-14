@@ -412,7 +412,7 @@ function ask(key) {
   const f = data.faultLines.find((x) => keyOf(x) === key);
   if (!f) return;
   const prompt = data.sample
-    ? `Explain the fault line ${f.from} blocks ${f.to} in the Northwind Pay sample, and what I should do about it.`
+    ? `Using the sample dataset (dataset "sample"), explain the fault line ${f.from} blocks ${f.to} in the Northwind Pay sample org, and what I should do about it.`
     : `Why is ${f.from} blocking ${f.to} a fault line, and what should I do about it?`;
   rovo.open({ ...AGENT, prompt }).catch(() => showFlag({ id: 'rovo', title: 'Rovo is not available on this site', type: 'warning', isAutoDismiss: true }));
 }

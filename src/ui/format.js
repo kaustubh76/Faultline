@@ -1,12 +1,11 @@
-/** Pure formatting helpers shared by the space page and the demo site. Browser-safe, no imports. */
+/** Pure formatting helpers shared by the space page and the demo site. Browser-safe. */
+import { OPEN_RISK, HIGH_RISK } from '../engine/faultline.js';
+
+export { OPEN_RISK, HIGH_RISK };
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-/** A fault line counts as "open" from this risk up, everywhere in the UI. */
-export const OPEN_RISK = 30;
-export const HIGH_RISK = 70;
-
-export const riskClass = (r) => (r >= HIGH_RISK ? 'hi' : r >= 35 ? 'mid' : 'lo');
+export const riskClass = (r) => (r >= HIGH_RISK ? 'hi' : r >= OPEN_RISK ? 'mid' : 'lo');
 
 export const STATE = {
   gap: 'Not talking',
