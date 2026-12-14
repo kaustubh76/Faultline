@@ -1,0 +1,80 @@
+/**
+ * The bridge store for the public site, read back from Jira itself.
+ *
+ * Inside Jira, Faultline keeps one KVS record per bridge. The public site has no KVS, and a
+ * second database would drift from Jira. But a bridge IS two comments: Faultline's bridge comment
+ * on each work item, which starts "Faultline: this work depends on <other key>." So:
+ *  - get('bridge:A__B') finds those comments, rebuilds the record (opened when, by which comments,
+ *    the two owners) and works out its state with the same rule the hourly job uses
+ *    (evaluateBridge): open, connected once the owners talk, stale after 7 days;
+ *  - set() does nothing: posting the comments was the write.
+ * A bridge opened inside Jira shows here, one opened here shows in Jira's comments, and a cold
+ * server can never post the same bridge twice.
+ */
+import { getComments, isFaultlineComment } from '../src/data/jira.js';
+import { evaluateBridge } from '../src/engine/bridges.js';
+
+const BRIDGE = /^bridge:([A-Z][A-Z0-9_]+-\d+)__([A-Z][A-Z0-9_]+-\d+)$/;
+const PAIR_MS = 10 * 60 * 1000; // the two comments of one bridge are posted seconds apart
+const ms = (at) => { const t = Date.parse(at); return Number.isNaN(t) ? 0 : t; };
+
+const firstParagraph = (c) => (c?.body?.content?.[0]?.content ?? [])
+  .filter((n) => n.type === 'text').map((n) => n.text).join('');
+
+/** Faultline's bridge comment on one side names the other side first. */
+export const isBridgeComment = (c, otherKey) => firstParagraph(c).startsWith(`Faultline: this work depends on ${otherKey}.`);
+const isNudge = (c) => isFaultlineComment(c) && /suggested you connect|a reminder that/.test(JSON.stringify(c?.body ?? ''));
+
+async function humanAssignee(client, key) {
+  const issue = await client.get(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=assignee`).catch(() => null);
+  const a = issue?.fields?.assignee;
+  return a?.accountId && a.accountType !== 'app' ? a.accountId : null;
+}
+
+/** When the owners first made contact after the bridge opened (for "Connected <date>"). */
+function firstContact(bridge, comments) {
+  const own = new Set(bridge.ownCommentIds);
+  const since = ms(bridge.openedAt);
+  const hits = comments
+    .filter((c) => ms(c.created) > since && !own.has(String(c.id)) && !isFaultlineComment(c)
+      && [bridge.a, bridge.b].includes(c.author?.accountId))
+    .map((c) => ms(c.created));
+  return hits.length ? new Date(Math.min(...hits)).toISOString() : null;
+}
+
+export async function readBridge(client, from, to, nowMs = Date.now()) {
+  const [onFrom, onTo] = await Promise.all([
+    getComments(client, from).catch(() => []),
+    getComments(client, to).catch(() => []),
+  ]);
+  const own = [...onFrom.filter((c) => isBridgeComment(c, to)), ...onTo.filter((c) => isBridgeComment(c, from))];
+  if (!own.length) return null;
+  // If a bridge was opened again later (after going stale), the latest pair is the bridge.
+  const latest = Math.max(...own.map((c) => ms(c.created)));
+  const pair = own.filter((c) => latest - ms(c.created) < PAIR_MS);
+  const [a, b] = await Promise.all([humanAssignee(client, from), humanAssignee(client, to)]);
+  const bridge = {
+    from, to, a, b,
+    openedAt: new Date(Math.min(...pair.map((c) => ms(c.created)))).toISOString(),
+    status: 'open',
+    ownCommentIds: pair.map((c) => String(c.id)),
+  };
+  const comments = [...onFrom, ...onTo];
+  let { status } = evaluateBridge(bridge, comments, nowMs);
+  // "nudged" means the hourly job in Jira posted its one reminder; until then it is still open.
+  if (status === 'nudged' && !comments.some(isNudge)) status = 'open';
+  const connectedAt = status === 'connected' ? firstContact(bridge, comments) : null;
+  return { ...bridge, status, ...(connectedAt ? { connectedAt } : {}) };
+}
+
+export function jiraKv(client, { now = () => Date.now() } = {}) {
+  return {
+    async get(key) {
+      const m = BRIDGE.exec(String(key));
+      return m ? readBridge(client, m[1], m[2], now()) : null;
+    },
+    async set() {},
+    async delete() {},
+    async list() { return []; },
+  };
+}
