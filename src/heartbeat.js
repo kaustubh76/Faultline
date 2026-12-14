@@ -3,17 +3,21 @@
  *
  * heartbeat: one FAULTLINE_HOURLY line, proving the install's functions run and their output
  *   reaches `forge logs`; lists the site's space keys and types (no names).
- * selfTest (once per SELFTEST_ID; a reinstall wipes storage, so it runs again):
- *   A. does Jira deliver product events to this install? Links two PLAT work items that have no
- *      links (Relates, same space: never a comment), then removes the link. If events arrive, the
- *      issue-link trigger logs FAULTLINE_PROBE_TRIGGER.
- *   B. best effort: does the site list Faultline's UI modules? (GraphQL gateway, as the app)
+ * selfTest: development only; each test runs once (KVS flag; a reinstall wipes storage):
+ *   selftest-1 A. does Jira deliver product events to this install? Links two PLAT work items that
+ *      have no links (Relates, same space: never a comment), then removes the link. If events
+ *      arrive, the issue-link trigger logs FAULTLINE_PROBE_TRIGGER. (13 Dec: yes.)
+ *   selftest-1 B. best effort: does the site list Faultline's UI modules? (13 Dec: no scope.)
+ *   selftest-2 S1. what does the seeded data hold? collect + analyse per software space, as the
+ *      app, logged as counts, work item keys and risks only (FAULTLINE_S1).
  */
-import api, { route } from '@forge/api';
+import api, { route, getAppContext } from '@forge/api';
 import { store } from './data/cache.js';
+import { forgeClient } from './data/client.js';
+import { collect } from './data/collect.js';
+import { analyse } from './engine/faultline.js';
 
 const APP = 'bc746c7d-ea02-4923-90db-b8e49ec83118';
-const SELFTEST_ID = 'selftest-1';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const short = (e) => String(e?.message ?? e).slice(0, 200);
 
@@ -30,13 +34,62 @@ export async function heartbeat(extra = {}) {
   console.log(`FAULTLINE_HOURLY ${JSON.stringify(line)}`);
 }
 
+function environmentType() {
+  try { return getAppContext()?.environmentType ?? null; } catch { return null; }
+}
+
+/** Runs each test id once, and only in the development environment. */
+async function once(id, fn) {
+  if (await store.get(id)) return;
+  await store.set(id, new Date().toISOString()).catch(() => {});
+  await fn();
+}
+
 export async function selfTest(cloudId) {
-  if (await store.get(SELFTEST_ID)) return;
-  await store.set(SELFTEST_ID, new Date().toISOString()).catch(() => {});
-  const out = { id: SELFTEST_ID, at: new Date().toISOString() };
-  try { out.events = await eventTest(); } catch (e) { out.events = { error: short(e) }; }
-  try { out.modules = await moduleTest(cloudId); } catch (e) { out.modules = { error: short(e) }; }
-  console.log(`FAULTLINE_SELFTEST ${JSON.stringify(out)}`);
+  if (environmentType() !== 'DEVELOPMENT') return;
+  await once('selftest-1', async () => {
+    const out = { id: 'selftest-1', at: new Date().toISOString() };
+    try { out.events = await eventTest(); } catch (e) { out.events = { error: short(e) }; }
+    try { out.modules = await moduleTest(cloudId); } catch (e) { out.modules = { error: short(e) }; }
+    console.log(`FAULTLINE_SELFTEST ${JSON.stringify(out)}`);
+  });
+  await once('selftest-2', s1Test);
+}
+
+/** S1: what Faultline finds on the seeded data, per software space, as the page would see it. */
+async function s1Test() {
+  const projects = await jira(route`/rest/api/3/project/search?maxResults=50&typeKey=software`);
+  const keys = (projects.body.values ?? []).map((p) => p.key).filter((k) => /^[A-Z][A-Z0-9_]+$/.test(k));
+  const budget = { seed: 60, people: 25, egoPerPerson: 10, threads: 150, ms: 60000 };
+  for (const key of keys.slice(0, 8)) {
+    const t0 = Date.now();
+    const line = { space: key };
+    try {
+      const jql = `project = ${key} AND issueLinkType is not EMPTY AND statusCategory != Done ORDER BY duedate ASC`;
+      const { snapshot, notes, stats } = await collect({ client: forgeClient('app'), jql, budget });
+      const r = analyse(snapshot);
+      const cross = r.requirements.filter((q) => q.crossTeam);
+      Object.assign(line, {
+        ms: Date.now() - t0,
+        stats,
+        people: snapshot.people.length,
+        agents: snapshot.people.filter((p) => p.kind === 'agent').length,
+        unassigned: snapshot.workItems.filter((w) => !w.assignee).length,
+        links: snapshot.links.length,
+        dependencies: r.requirements.length,
+        crossTeam: cross.length,
+        open: r.faultLines.filter((f) => f.risk >= 30).length,
+        high: r.faultLines.filter((f) => f.risk >= 70).length,
+        congruence: r.congruence,
+        top: r.faultLines.slice(0, 5).map((f) => ({ from: f.from, to: f.to, risk: f.risk, state: f.state, cross: f.crossTeam, broker: !!f.broker })),
+        notes: notes.length,
+      });
+      line.verdict = line.high >= 1 && line.crossTeam >= 3 ? 'GOOD' : line.dependencies ? 'PARTIAL' : 'EMPTY';
+    } catch (e) {
+      Object.assign(line, { ms: Date.now() - t0, error: short(e) });
+    }
+    console.log(`FAULTLINE_S1 ${JSON.stringify(line)}`);
+  }
 }
 
 async function jira(path, init) {
