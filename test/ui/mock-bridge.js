@@ -1,6 +1,6 @@
 // Stand-in for @forge/bridge in a plain browser: serves real engine + summary output.
 // The URL hash picks a mode: #empty, #slow, #error, #reject, #messy, #boom (see run.mjs).
-import { analyse } from '../../src/engine/faultline.js';
+import { analyse, congruenceTrend } from '../../src/engine/faultline.js';
 import { demoSnapshot, DEMO_NOW } from '../../src/engine/scenario.js';
 import { summarise } from '../../src/summary.js';
 
@@ -25,7 +25,7 @@ function messySnapshot() {
 
 function realView(snap) {
   // Real-data path: names come from Atlassian Teams; computed 20 minutes ago, cached.
-  const v = summarise(snap, analyse(snap, { now: DEMO_NOW }), ['Talk map covers the first 25 of 31 owners.']);
+  const v = summarise(snap, analyse(snap, { now: DEMO_NOW }), ['Talk map covers the first 25 of 31 owners.'], { trend: congruenceTrend(snap, { now: DEMO_NOW }), stats: { seed: 14, linked: 3, egoIssues: 20, threads: 31, people: 13 } });
   return { ...v, computedAt: new Date(Date.now() - 20 * 60000).toISOString(), cached: true, bridges: [{ from: 'IDN-80', to: 'MOB-35', status: 'nudged', openedAt: '2026-12-04T10:00:00Z' }] };
 }
 

@@ -146,3 +146,14 @@ test('no accountable human is named for agent work when no teammate knows the ot
   assert.equal(f.steward, null);
   assert.match(f.explanation, /No accountable human is known yet/);
 });
+
+test('WP8: the five-week trend ends at today and stays in range', async () => {
+  const { congruenceTrend } = await import('../src/engine/faultline.js');
+  const snap = demoSnapshot();
+  const t = congruenceTrend(snap, opts);
+  assert.equal(t.length, 5);
+  assert.equal(t.at(-1).at, DEMO_NOW.slice(0, 10));
+  assert.ok(Math.abs(t.at(-1).congruence - analyse(snap, opts).congruence) < 0.001, 'last point is today');
+  assert.ok(t.every((p) => p.congruence >= 0 && p.congruence <= 1));
+  assert.deepEqual(congruenceTrend({ people: [], teams: [], workItems: [], links: [], interactions: [] }, opts).map((p) => p.congruence), [null, null, null, null, null]);
+});

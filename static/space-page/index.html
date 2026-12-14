@@ -14,7 +14,7 @@
       <div class="brand"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" class="logo-bg"/><path d="M5 18 L10 11 L13 14 L19 6" class="logo-line"/></svg>Faultline</div>
       <h1 id="headline">Mapping who depends on whom, and who talks to whom…</h1>
       <div class="kpis">
-        <div><b id="cong">–</b><span>coordination congruence</span></div>
+        <div><b id="cong">–</b><svg id="spark" class="spark" viewBox="0 0 72 22" role="img" hidden></svg><span>coordination congruence</span></div>
         <div><b id="nfault" class="bad">–</b><span>open fault lines</span></div>
         <div><b id="ndeps">–</b><span>dependencies analysed</span></div>
       </div>
@@ -50,7 +50,7 @@
       <div class="filters" role="group" aria-label="Filters">
         <span id="focus-chip"></span>
         <label class="tog"><input type="checkbox" id="high-only"> High risk only</label>
-        <label class="tog"><input type="checkbox" id="show-covered"> Show covered dependencies</label>
+        <label class="tog"><input type="checkbox" id="show-covered"> Show covered and low-risk</label>
       </div>
     </div>
     <p class="muted">Risk blends how hard the dependency blocks, how soon it is due, priority, and how little the owners have talked in 90 days. An early-warning signal, not a forecast. Open <b>Details</b> on any row to see why.</p>

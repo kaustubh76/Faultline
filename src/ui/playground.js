@@ -3,7 +3,7 @@
  * the browser with the real engine. Pure state transitions; nothing touches Jira.
  * Shared by the space page (Sample org mode) and the demo site.
  */
-import { analyse } from '../engine/faultline.js';
+import { analyse, congruenceTrend } from '../engine/faultline.js';
 import { demoSnapshot, DEMO_NOW } from '../engine/scenario.js';
 import { summarise } from '../summary.js';
 import { bridgeComment, bridgeParties } from '../bridge.js';
@@ -23,7 +23,7 @@ export const analyseSample = (state) => analyse(state.snap, { now: DEMO_NOW });
 
 /** The same display-ready view the real space page gets, labelled as sample data. */
 export function sampleView(state) {
-  return summarise(state.snap, analyseSample(state), [], { computedAt: DEMO_NOW, sample: true, bridges: state.bridges });
+  return summarise(state.snap, analyseSample(state), [], { computedAt: DEMO_NOW, sample: true, bridges: state.bridges, trend: congruenceTrend(state.snap, { now: DEMO_NOW }) });
 }
 
 /** Work items for the pickers, as [{ key, summary, team }]. */

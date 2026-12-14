@@ -9,7 +9,7 @@
  */
 import { invoke, view, router, rovo, showFlag } from '@forge/bridge';
 import { maybeProbe } from './probe.js';
-import { renderMap, cellKey, cellInFocus } from '../ui/map.js';
+import { renderMap, renderSpark, cellKey, cellInFocus } from '../ui/map.js';
 import { renderRow, renderHealedRow, renderCoveredRow } from '../ui/detail.js';
 import { esc, pct, ago, keyOf, inFocus, OPEN_RISK, HIGH_RISK } from '../ui/format.js';
 import * as pg from '../ui/playground.js';
@@ -60,6 +60,7 @@ function loading() {
   if (!data) {
     // Nothing from this mode on screen yet: don't leave the other mode's map and numbers up.
     setCong(null);
+    $('spark').setAttribute('hidden', '');
     for (const id of ['nfault', 'ndeps']) $(id).textContent = '–';
     $('headline').textContent = 'Mapping who depends on whom, and who talks to whom…';
     $('map').innerHTML = '';
@@ -119,6 +120,7 @@ function showError(e) {
   clearInterval(ticker);
   hideTip();
   setCong(null);
+  $('spark').setAttribute('hidden', '');
   for (const id of ['nfault', 'ndeps']) $(id).textContent = '–';
   $('headline').textContent = ui.mode === 'sample' ? "The sample org couldn't be drawn." : "Faultline couldn't read this space.";
   $('status').textContent = '';
@@ -158,10 +160,17 @@ function headline(d) {
   return 'Every dependency here is covered by real conversation.';
 }
 
+/** ": read 42 work items and 18 comment threads" from collect()'s stats, when present. */
+function readText(st) {
+  if (!st) return '';
+  const items = (st.seed ?? 0) + (st.linked ?? 0);
+  return `: read ${items} work item${items === 1 ? '' : 's'} and ${st.threads ?? 0} comment thread${st.threads === 1 ? '' : 's'}`;
+}
+
 function setCong(v) {
   const el = $('cong');
   if (v == null) { el.textContent = '–'; shownCong = null; return; }
-  const to = Math.round(v * 100);
+  const to = Math.round(v * 100 + 1e-9);
   if (shownCong == null || reduced() || shownCong === to) { el.textContent = `${to}%`; shownCong = to; return; }
   const from = shownCong;
   const t0 = performance.now();
@@ -195,11 +204,15 @@ function draw() {
   if (!d) return;
   $('sample-banner').hidden = !d.sample || EMBED === 'demo';
   setCong(d.requirements ? d.congruence : null);
+  const spark = renderSpark(d.requirements ? d.trend : null);
+  $('spark').innerHTML = spark.svg;
+  $('spark').setAttribute('aria-label', spark.label);
+  $('spark').toggleAttribute('hidden', !spark.svg); // an SVG element has no .hidden property
   $('nfault').textContent = d.faultLines.filter((f) => f.risk >= OPEN_RISK).length;
   $('ndeps').textContent = d.requirements;
   $('status').textContent = d.sample
     ? 'Sample data: Northwind Pay, 5 teams, 13 people, 2 agents. Not your Jira.'
-    : `Computed ${ago(d.computedAt)} as you, from what you can see in Jira${d.cached ? '. Refresh reads it again' : ''}.`;
+    : `Computed ${ago(d.computedAt)} as you, from what you can see in Jira${readText(d.stats)}${d.cached ? '. Refresh reads it again' : ''}.`;
   $('headline').textContent = headline(d);
   $('notes').innerHTML = (d.notes ?? []).map((n) => `<li>${esc(n)}</li>`).join('');
   $('notes-wrap').hidden = !(d.notes ?? []).length;
@@ -237,7 +250,8 @@ function renderFaults() {
   const bridges = d.bridges ?? [];
   const bridgeOf = (f) => bridges.find((b) => b.from === f.from && b.to === f.to) ?? null;
   const thread = (f) => (d.sample ? sample.threads[keyOf(f)] ?? [] : []);
-  const faults = d.faultLines.filter((f) => inFocus(f, ui.focus) && (!ui.highOnly || f.risk >= HIGH_RISK));
+  // Open fault lines (risk 30+) always; low-risk ones only with "Show covered and low-risk".
+  const faults = d.faultLines.filter((f) => inFocus(f, ui.focus) && (ui.showCovered || f.risk >= OPEN_RISK) && (!ui.highOnly || f.risk >= HIGH_RISK));
   const healed = bridges.filter((b) => b.status === 'connected')
     .map((b) => (d.covered ?? []).find((c) => c.from === b.from && c.to === b.to)).filter(Boolean)
     .filter((c) => inFocus(c, ui.focus));
@@ -254,7 +268,12 @@ function renderFaults() {
   const filtered = ui.focus || ui.highOnly;
   $('faults').innerHTML = filtered
     ? `<div class="empty"><b>No fault lines for this filter.</b><p>${ui.focus ? `Nothing risky touches ${esc(focusName())}.` : 'No fault line is high risk.'}</p><button class="btn subtle" id="clear-filters">Show everything</button></div>`
-    : '<div class="empty"><b>No fault lines.</b><p>Every dependency in this space has owners who have talked recently.</p></div>';
+    : (() => {
+      const low = d.faultLines.filter((f) => f.risk < OPEN_RISK).length;
+      return low
+        ? `<div class="empty"><b>No open fault lines.</b><p>${low} low-risk ${low === 1 ? 'dependency is' : 'dependencies are'} hidden: tick "Show covered and low-risk" to see ${low === 1 ? 'it' : 'them'}.</p></div>`
+        : '<div class="empty"><b>No fault lines.</b><p>Every dependency in this space has owners who have talked recently.</p></div>';
+    })();
 }
 
 function renderPairs() {

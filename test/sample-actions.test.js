@@ -15,6 +15,8 @@ test('find-fault-lines on the sample: labelled, open fault lines only, riskiest 
   assert.equal(r.faultLines[0].bridge, 'Priya Nair');
   assert.equal(r.faultLines[1].accountableHuman, 'Zoe Laurent', 'agent-owned work names its accountable human');
   assert.equal(r.congruence, '58%');
+  assert.equal(r.trend.length, 5, 'five weekly points');
+  assert.equal(r.trend.at(-1).congruence, '58%');
 });
 
 test('who-to-talk-to and check-coordination on the sample', async () => {

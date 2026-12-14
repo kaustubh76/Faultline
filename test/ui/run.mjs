@@ -56,6 +56,11 @@ try {
     ok(await count('#map path.dep[marker-end], #map path.dep[marker-start]') > 0, 'dependency lines have arrows');
     ok(/^Build [0-9a-f]{7}$/.test(await text('#build')), `footer build stamp: ${await text('#build')}`);
   });
+  await step('the five-week trend sits beside the score, with a readable label', async () => {
+    ok(await b.evaluate('(() => { const s = document.getElementById("spark"); const r = s.getBoundingClientRect(); return getComputedStyle(s).display !== "none" && r.width > 0 && r.height > 0 && !!s.querySelector("polyline"); })()'), 'sparkline on screen (computed, not the property)');
+    ok(/over the last 5 weeks/.test(await b.evaluate('document.getElementById("spark").getAttribute("aria-label")')), 'aria-label');
+    ok((await text('#status')).includes('read 17 work items and 31 comment threads'), await text('#status'));
+  });
   await step('clicking a team shows only its fault lines and fades the rest of the map', async () => {
     await b.click('#map g[data-team="idn"]');
     await b.waitFor('document.querySelector("#focus-chip .fchip")');
@@ -134,6 +139,16 @@ try {
 
   // ---------------- Sample org and the playground ----------------
   let startCong = '';
+  await step('low-risk fault lines are hidden until "Show covered and low-risk"', async () => {
+    await b.click('[data-mode="sample"]');
+    await b.waitFor('!document.getElementById("playground").hidden');
+    ok(await count('#faults .fl[data-key="PLAT-25>MOB-40"]') === 0, 'risk 18 hidden by default');
+    await setValue('#show-covered', true);
+    ok(await count('#faults .fl[data-key="PLAT-25>MOB-40"]') === 1, 'shown with the toggle');
+    await setValue('#show-covered', false);
+    await b.click('[data-mode="real"]');
+    await b.waitFor('document.querySelector("#faults .fl") && document.getElementById("playground").hidden');
+  });
   await step('Sample org: banner, playground and the sample map', async () => {
     await b.click('[data-mode="sample"]');
     await b.waitFor('!document.getElementById("playground").hidden && !document.getElementById("sample-banner").hidden');
@@ -141,6 +156,7 @@ try {
     ok(await b.evaluate('getComputedStyle(document.getElementById("refresh")).display === "none"'), 'Refresh is not shown for sample data');
     ok(await count('#map g.team') === 5, 'five sample teams');
     ok((await text('#pg-term')).includes('Mei Chen'), 'the agent view names Mei Chen for PAY-142');
+    ok(await b.evaluate('(() => { const s = document.getElementById("spark"); return getComputedStyle(s).display !== "none" && s.getBoundingClientRect().width > 0; })()'), 'the trend shows for the sample too');
   });
   await step('a sample bridge: comment, reply, the line heals and congruence rises', async () => {
     await b.click('[data-bridge="IDN-77>PAY-142"]');

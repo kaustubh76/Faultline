@@ -27,7 +27,7 @@ export const BRIDGE = {
 /** "IDN-77 blocks PAY-142": the verb for each link type (from blocks / is needed by to). */
 export const VERB = { blocks: 'blocks', depends: 'is needed by', relates: 'relates to' };
 
-export const pct = (x) => `${Math.round((x ?? 0) * 100)}%`;
+export const pct = (x) => `${Math.round((x ?? 0) * 100 + 1e-9)}%`; // same rounding as the Broker (answers.js)
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const keyOf = (f) => `${f.from}>${f.to}`;
 export const pairOf = (f) => [f.fromTeamId, f.toTeamId].sort().join('|');

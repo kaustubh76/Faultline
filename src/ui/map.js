@@ -43,6 +43,25 @@ export function cellInFocus(c, focus) {
   return true;
 }
 
+/**
+ * WP8: the five-week congruence sparkline beside the score. Returns { svg, label }; svg is '' when
+ * there is nothing to draw. Attributes only (no style=), for the Custom UI content policy.
+ */
+export function renderSpark(trend, w = 72, h = 22) {
+  const pts = (trend ?? []).filter((p) => p && p.congruence != null);
+  if (pts.length < 2) return { svg: '', label: '' };
+  const x = (i) => 2 + (i * (w - 4)) / (pts.length - 1);
+  const y = (v) => h - 2 - v * (h - 4);
+  const line = pts.map((p, i) => `${r1(x(i))},${r1(y(p.congruence))}`).join(' ');
+  const last = pts.at(-1);
+  const pc = (v) => `${Math.round(v * 100 + 1e-9)}%`; // 0.575 * 100 is 57.4999… in floating point
+  const label = `Congruence over the last ${pts.length} weeks, for today's dependencies: ${pts.map((p) => pc(p.congruence)).join(', ')}.`;
+  return {
+    svg: `<polyline points="${line}" class="spark-line"/><circle cx="${r1(x(pts.length - 1))}" cy="${r1(y(last.congruence))}" r="2.5" class="spark-dot"/>`,
+    label,
+  };
+}
+
 /** Places n nodes on an ellipse that fills the figure (two sit side by side, one in the middle). */
 function layout(teams, W, H, nr) {
   const cx = W / 2;

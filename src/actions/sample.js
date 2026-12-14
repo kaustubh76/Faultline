@@ -3,7 +3,7 @@
  * the space page's Sample org mode shows, computed with the same engine, labelled as sample data.
  * Pure: no Jira calls, so it works on any site, with or without data.
  */
-import { analyse } from '../engine/faultline.js';
+import { analyse, congruenceTrend } from '../engine/faultline.js';
 import { demoSnapshot, DEMO_NOW } from '../engine/scenario.js';
 import { summarise } from '../summary.js';
 import { faultLinesAnswer, coordinationAnswer, consultAnswer, SAMPLE_NOTE } from './answers.js';
@@ -15,7 +15,7 @@ export const isSample = (payload) => String(payload?.dataset ?? '').trim().toLow
 
 export function sampleFaultLines() {
   const snap = demoSnapshot();
-  const view = summarise(snap, analyse(snap, opts), [], { computedAt: DEMO_NOW, sample: true });
+  const view = summarise(snap, analyse(snap, opts), [], { computedAt: DEMO_NOW, sample: true, trend: congruenceTrend(snap, opts) });
   return faultLinesAnswer(view, { space: 'Northwind Pay (all teams)', sample: true });
 }
 

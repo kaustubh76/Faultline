@@ -67,3 +67,13 @@ test('the coding-agent card points at this app', async () => {
   assert.ok(manifest.includes(`ari:cloud:ecosystem::app/${APP_UUID}`), 'APP_UUID matches manifest.yml');
   assert.match(MCP_COMMAND, new RegExp(`^claude mcp add --transport http faultline https://mcp\\.atlassian\\.com/forge/${APP_UUID}$`));
 });
+
+test('WP8 sparkline: a line and a dot, a readable label, no inline styles', async () => {
+  const { renderSpark } = await import('../src/ui/map.js');
+  const s = renderSpark([{ at: 'a', congruence: 0.26 }, { at: 'b', congruence: null }, { at: 'c', congruence: 0.575 }]);
+  assert.match(s.svg, /<polyline points="[\d., ]+" class="spark-line"\/><circle/);
+  assert.match(s.label, /26%, 58%/);
+  assert.doesNotMatch(s.svg, /style=/);
+  assert.deepEqual(renderSpark([{ at: 'a', congruence: 0.5 }]), { svg: '', label: '' });
+  assert.deepEqual(renderSpark(null), { svg: '', label: '' });
+});

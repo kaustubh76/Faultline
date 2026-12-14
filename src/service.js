@@ -17,7 +17,7 @@ import { collect, BUDGETS } from './data/collect.js';
 import { twgEnricher } from './data/twg.js';
 import { store, MINUTES } from './data/cache.js';
 import { getComments, addComment, ISSUE_KEY, PROJECT_KEY } from './data/jira.js';
-import { analyse } from './engine/faultline.js';
+import { analyse, congruenceTrend } from './engine/faultline.js';
 import { evaluateBridge, nudgeComment } from './engine/bridges.js';
 import { openBridge as postBridge } from './bridge.js';
 import { summarise } from './summary.js';
@@ -73,7 +73,7 @@ export async function spaceView({ projectKey, cloudId, accountId = null, force =
   }
   const jql = `project = ${projectKey} AND issueLinkType is not EMPTY AND statusCategory != Done ORDER BY duedate ASC`;
   const { snapshot, notes, stats } = await collect({ client, jql, twg, budget });
-  const view = summarise(snapshot, analyse(snapshot), merge(notes, twg), { stats, source: 'live', computedAt: new Date(nowMs).toISOString() });
+  const view = summarise(snapshot, analyse(snapshot), merge(notes, twg), { stats, source: 'live', computedAt: new Date(nowMs).toISOString(), trend: congruenceTrend(snapshot, { now: new Date(nowMs).toISOString() }) });
   if (key) await kv.set(key, view, MINUTES(15)).catch(() => {});
   return { ...view, cached: false, bridges: await bridgesFor(view, kv) };
 }

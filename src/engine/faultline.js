@@ -296,6 +296,24 @@ function explain(r, personById, teams) {
   return parts.join(' ');
 }
 
+/**
+ * WP8: congruence of TODAY's dependencies at the end of each of the last `weeks` weeks, counting
+ * only conversations up to that day. Rebuilt from data already read: nothing is stored.
+ * @returns [{ at: ISO date, congruence }] oldest first; the last point is today.
+ */
+export function congruenceTrend(snap, opts = {}, weeks = 5) {
+  const o = { ...DEFAULTS, ...opts };
+  const nowMs = o.now ? Date.parse(o.now) : Date.now();
+  const out = [];
+  for (let k = weeks - 1; k >= 0; k--) {
+    const t = nowMs - k * 7 * DAY;
+    const interactions = snap.interactions.filter((i) => Date.parse(i.at) <= t);
+    const { congruence, requirements } = analyse({ ...snap, interactions }, { ...o, now: new Date(t).toISOString() });
+    out.push({ at: new Date(t).toISOString().slice(0, 10), congruence: requirements.length ? congruence : null });
+  }
+  return out;
+}
+
 /** What-if: the congruence if a broker introduction turns a gap into a direct tie. */
 export function simulateBridge(snap, req, opts = {}) {
   const now = opts.now ?? new Date().toISOString();

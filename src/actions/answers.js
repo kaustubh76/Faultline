@@ -5,7 +5,7 @@
  */
 import { analyse, whoToTalkTo, OPEN_RISK, HIGH_RISK } from '../engine/faultline.js';
 
-const pct = (x) => `${Math.round(x * 100)}%`;
+const pct = (x) => `${Math.round(x * 100 + 1e-9)}%`; // 0.575 * 100 is 57.4999… in floating point
 const verb = (type) => (type === 'relates' ? 'relates to' : 'blocks');
 export const SAMPLE_NOTE = 'Sample data: Northwind Pay, a fictional org that ships with Faultline. Not your Jira.';
 
@@ -16,6 +16,7 @@ export function faultLinesAnswer(view, { space = null, sample = false } = {}) {
     ...(sample ? { dataset: 'sample', note: SAMPLE_NOTE } : {}),
     space,
     congruence: pct(view.congruence),
+    ...(view.trend ? { trend: view.trend.filter((p) => p.congruence != null).map((p) => ({ week: p.at, congruence: pct(p.congruence) })) } : {}),
     dependencies: view.requirements,
     openFaultLines: open.length,
     computedAt: view.computedAt,
