@@ -83,29 +83,45 @@ export function linksOf(issue) {
 }
 
 /**
+ * Faultline's own comments (bridges, nudges, new-link alerts) all start with "Faultline" or are a
+ * nudge. They are never evidence that two people talk: a bridge comment mentions both owners,
+ * and counting it would erase the very fault line it was opened for.
+ */
+export function isFaultlineComment(c) {
+  const first = c?.body?.content?.[0]?.content ?? [];
+  const firstText = first.find((n) => n.type === 'text')?.text ?? '';
+  return /^Faultline[: ]/.test(firstText) || /Faultline suggested you connect|a reminder that \S+ blocks/.test(JSON.stringify(c?.body ?? ''));
+}
+
+const ms = (at) => { const t = Date.parse(at); return Number.isNaN(t) ? 0 : t; };
+
+/**
  * Interactions found in a comment thread: everyone who commented in the same thread has
  * talked, and every @mention is a direct interaction.
+ *  - Apps (accountType "app": Faultline itself, bots, agents posting as apps) and Faultline's own
+ *    comments don't count: they are not two people talking.
+ *  - A pair's thread interaction is dated by the OLDER of the two people's latest comments, so
+ *    someone who spoke 80 days ago and someone who spoke yesterday count as 80 days ago.
  */
-export function interactionsFromComments(comments, assignee) {
+export function interactionsFromComments(comments, assignee) { // eslint-disable-line no-unused-vars
   const out = [];
-  const authors = [];
+  const latest = new Map(); // author -> their latest comment time in this thread
   for (const c of comments) {
     const author = c.author?.accountId;
-    if (!author) continue;
-    authors.push({ id: author, at: c.created });
+    if (!author || c.author?.accountType === 'app' || isFaultlineComment(c)) continue;
+    if (!latest.has(author) || ms(c.created) > ms(latest.get(author))) latest.set(author, c.created);
     for (const m of mentionsIn(c.body)) if (m !== author) out.push({ a: author, b: m, channel: 'mention', at: c.created });
   }
-  const participants = new Set(authors.map((x) => x.id));
-  if (assignee) participants.add(assignee);
-  const ids = [...participants];
-  const latest = authors.reduce((m, x) => (x.at > m ? x.at : m), '');
   // Everyone in a thread has "talked", but a thread of k people is a weaker tie per pair
   // than a 1:1 exchange: weight each pair 1/(k-1), the usual projection of a group onto pairs.
-  const active = ids.filter((id) => authors.some((x) => x.id === id));
+  const active = [...latest.keys()];
   const w = active.length > 1 ? 1 / (active.length - 1) : 1;
-  for (let i = 0; i < active.length; i++)
-    for (let j = i + 1; j < active.length; j++)
-      out.push({ a: active[i], b: active[j], channel: 'comment', at: latest, w });
+  for (let i = 0; i < active.length; i++) {
+    for (let j = i + 1; j < active.length; j++) {
+      const [x, y] = [latest.get(active[i]), latest.get(active[j])];
+      out.push({ a: active[i], b: active[j], channel: 'comment', at: ms(x) <= ms(y) ? x : y, w });
+    }
+  }
   return out;
 }
 

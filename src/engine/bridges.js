@@ -7,7 +7,9 @@
  *   nudged --(contact)--> connected
  *   nudged --(7 days, no contact)--> stale (shown on the space page, no more comments)
  */
-import { mentionsIn } from '../data/jira.js';
+import { mentionsIn, isFaultlineComment } from '../data/jira.js';
+
+export { isFaultlineComment };
 
 export const NUDGE_AFTER_MS = 48 * 3600 * 1000;
 export const STALE_AFTER_MS = 7 * 24 * 3600 * 1000;
@@ -24,13 +26,6 @@ export function contactSince(bridge, comments) {
     const m = mentionsIn(c.body);
     return (c.author.accountId === bridge.a && m.has(bridge.b)) || (c.author.accountId === bridge.b && m.has(bridge.a));
   });
-}
-
-/** Faultline's own comments (bridges, nudges, link alerts) all start with "Faultline" or a nudge. */
-export function isFaultlineComment(c) {
-  const first = c.body?.content?.[0]?.content ?? [];
-  const firstText = first.find((n) => n.type === 'text')?.text ?? '';
-  return /^Faultline[: ]/.test(firstText) || /Faultline suggested you connect|a reminder that \S+ blocks/.test(JSON.stringify(c.body ?? ''));
 }
 
 /**

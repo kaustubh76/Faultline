@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toWorkItem, linksOf, interactionsFromComments, mentionsIn } from '../src/data/jira.js';
+import { toWorkItem, linksOf, interactionsFromComments, mentionsIn, isFaultlineComment } from '../src/data/jira.js';
 import { bridgeComment } from '../src/bridge.js';
 import { analyse } from '../src/engine/faultline.js';
 
@@ -83,4 +83,28 @@ test('bridge comment mentions both owners and the broker, never an agent', () =>
   const mentions = JSON.stringify(doc).match(/"type":"mention"/g) ?? [];
   assert.equal(mentions.length, 3);
   assert.match(JSON.stringify(doc), /Priya has worked with both sides/);
+});
+
+test("Faultline's own comments and app authors are not evidence that people talk", () => {
+  const p = (...content) => ({ type: 'doc', content: [{ type: 'paragraph', content }] });
+  const text = (t) => ({ type: 'text', text: t });
+  const mention = (id) => ({ type: 'mention', attrs: { id } });
+  const at = '2026-12-01T10:00:00Z';
+  const bridge = { author: { accountId: 'arjun', accountType: 'atlassian' }, created: at, body: p(text('Faultline: this work depends on IDN-77. '), mention('mei'), text(' and '), mention('arjun')) };
+  const nudge = { author: { accountId: 'app1', accountType: 'app' }, created: at, body: p(mention('priya'), text(', two days ago Faultline suggested you connect '), mention('mei')) };
+  const alert = { author: { accountId: 'app1', accountType: 'app' }, created: at, body: p(text('Faultline: new cross-team dependency (IDN-77 blocks PAY-142), risk 93/100.')) };
+  const bot = { author: { accountId: 'bot', accountType: 'app' }, created: at, body: p(text('Build passed for '), mention('mei')) };
+  const human = { author: { accountId: 'mei', accountType: 'atlassian' }, created: at, body: p(text('Thursday works.')) };
+  assert.deepEqual(interactionsFromComments([bridge, nudge, alert, bot], null), [], 'nothing from Faultline or apps');
+  assert.deepEqual(interactionsFromComments([bridge, human], null), [], 'one real author is not a conversation');
+  assert.ok(isFaultlineComment(bridge) && isFaultlineComment(nudge) && isFaultlineComment(alert) && !isFaultlineComment(human));
+});
+
+test('a pair is as recent as the OLDER of the two latest comments', () => {
+  const c = (id, created) => ({ author: { accountId: id }, created, body: { type: 'doc', content: [] } });
+  const out = interactionsFromComments([c('a', '2026-09-18T10:00:00Z'), c('b', '2026-12-06T10:00:00Z'), c('b', '2026-10-01T10:00:00Z')], null);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].at, '2026-09-18T10:00:00Z', 'a spoke 80 days ago, b yesterday: the pair counts as 80 days ago');
+  const again = interactionsFromComments([c('a', '2026-09-18T10:00:00Z'), c('a', '2026-12-05T10:00:00Z'), c('b', '2026-12-06T10:00:00Z')], null);
+  assert.equal(again[0].at, '2026-12-05T10:00:00Z', "each person's LATEST comment is what counts");
 });

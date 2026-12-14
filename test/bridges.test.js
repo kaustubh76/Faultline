@@ -55,6 +55,12 @@ test('end to end on a mock Jira: open a bridge, owners connect, the loop closes'
     const posted = (await getComments(arjun, pay)).at(-1);
     assert.match(JSON.stringify(posted.body), /Faultline will check back in two days/);
 
+    // The bridge comment mentions both owners, but it is Faultline talking, not them:
+    // reading the same two work items again, the fault line is still a gap (audit row A).
+    const again = await collect({ client: arjun, jql: `key in (${idn},${pay})`, budget: BUDGETS.panel });
+    const still = analyse(again.snapshot).requirements.find((r) => r.from === idn && r.to === pay);
+    assert.equal(still.state, 'gap', 'opening a bridge does not erase its own fault line');
+
     // No contact yet, 49 hours later: nudge the bridge person.
     const all = async () => [...(await getComments(arjun, idn)), ...(await getComments(arjun, pay))];
     const later = Date.now() + NUDGE_AFTER_MS + HOUR;
