@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyse, buildTies, simulateBridge, whoToTalkTo, urgency, pairKey } from '../src/engine/faultline.js';
+import { analyse, buildTies, simulateBridge, whoToTalkTo, urgency, pairKey, findSteward } from '../src/engine/faultline.js';
 import { demoSnapshot, DEMO_NOW } from '../src/engine/scenario.js';
 
 const opts = { now: DEMO_NOW };
@@ -88,4 +88,61 @@ test('empty site: no links means perfect congruence and no fault lines', () => {
   const r = analyse({ people: [], teams: [], workItems: [], links: [], interactions: [] }, opts);
   assert.equal(r.congruence, 1);
   assert.equal(r.faultLines.length, 0);
+});
+
+test('either side being Done ends the dependency', () => {
+  for (const done of ['IDN-77', 'PAY-142']) {
+    const snap = demoSnapshot();
+    snap.workItems = snap.workItems.map((w) => (w.key === done ? { ...w, status: 'Done' } : w));
+    assert.equal(analyse(snap, opts).requirements.find((q) => q.from === 'IDN-77' && q.to === 'PAY-142'), undefined, `${done} Done`);
+  }
+});
+
+/** Two owners in different teams with a given number of comment threads today. */
+function pairWith(threads) {
+  return {
+    teams: [{ id: 't1', name: 'One' }, { id: 't2', name: 'Two' }],
+    people: [{ id: 'a', name: 'A', kind: 'human', teams: ['t1'] }, { id: 'b', name: 'B', kind: 'human', teams: ['t2'] }],
+    workItems: [
+      { key: 'A-1', assignee: 'a', team: 't1', dueDate: '2026-12-20', priority: 'High', status: 'In Progress' },
+      { key: 'B-1', assignee: 'b', team: 't2', dueDate: '2026-12-20', priority: 'High', status: 'In Progress' },
+    ],
+    links: [{ from: 'A-1', to: 'B-1', type: 'blocks' }],
+    interactions: [{ a: 'a', b: 'b', channel: 'comment', at: DEMO_NOW, w: threads }],
+  };
+}
+
+test('coverage has no jump at the "they talk" threshold', () => {
+  const cov = (w) => analyse(pairWith(w), opts).requirements[0].coverage;
+  // comment weight 2 x w: threshold 2.0 is w = 1.
+  assert.ok(Math.abs(cov(0.999) - cov(1)) < 0.01, `${cov(0.999)} vs ${cov(1)}`);
+  assert.ok(cov(0.25) > 0 && cov(0.25) < cov(0.5) && cov(0.5) < cov(0.9), 'grows with the tie');
+  assert.equal(cov(1.5), 1);
+});
+
+test('a due date that does not parse gives no urgency, never NaN', () => {
+  assert.equal(urgency('not a date', Date.parse(DEMO_NOW)), 1);
+  assert.equal(urgency(null, Date.parse(DEMO_NOW)), 1);
+  const snap = pairWith(0);
+  snap.workItems[0].dueDate = '2026-13-45';
+  const r = analyse(snap, opts).requirements[0];
+  assert.ok(Number.isFinite(r.risk) && Number.isFinite(r.weight), `risk ${r.risk}`);
+});
+
+test('no explanation anywhere in the sample mentions PRs, reviews, meetings or pages', () => {
+  for (const f of analyse(demoSnapshot(), opts).faultLines) {
+    assert.doesNotMatch(f.explanation, /pull request|\bPR\b|review|meeting|calendar|Confluence|page/i, `${f.from}: ${f.explanation}`);
+  }
+});
+
+test('no accountable human is named for agent work when no teammate knows the other side', () => {
+  const people = [{ id: 'h1', kind: 'human', teams: ['t'] }, { id: 'bot', kind: 'agent', teams: ['t'] }, { id: 'x', kind: 'human', teams: ['u'] }];
+  assert.equal(findSteward(people, new Map(), 't', 'x'), null);
+  const snap = pairWith(0);
+  snap.people.push({ id: 'bot', name: 'Bot', kind: 'agent', teams: ['t1'] });
+  snap.workItems[0].assignee = 'bot';
+  const f = analyse(snap, opts).faultLines[0];
+  assert.equal(f.state, 'agent-owned');
+  assert.equal(f.steward, null);
+  assert.match(f.explanation, /No accountable human is known yet/);
 });

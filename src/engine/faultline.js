@@ -1,8 +1,8 @@
 /**
  * Faultline scoring engine.
  *
- * Implements socio-technical congruence (Cataldo, Herbsleb et al.) on top of
- * Teamwork Graph data:
+ * Implements socio-technical congruence (Cataldo, Herbsleb et al.) on Jira data, with
+ * Atlassian Teams from the Teamwork Graph to tell teams apart:
  *
  *   coordination requirements  CR = TA x TD x TA^T
  *     (who NEEDS to talk, derived from work-item dependencies and assignees)
@@ -13,13 +13,10 @@
  * Pure functions, no I/O. Runs unchanged in Forge functions and in the browser.
  */
 
+/** Jira signals only (a decision, 9 Dec): shared comment threads and @mentions. */
 export const CHANNEL_WEIGHTS = {
-  meeting: 3,      // calendar event / Loom meeting together
-  pr_review: 3,    // reviewed each other's pull requests
   comment: 2,      // commented in the same Jira thread
   mention: 2,      // @mentioned each other
-  page_coedit: 1.5, // contributed to the same Confluence page
-  chat: 1,
 };
 
 export const LINK_WEIGHTS = { blocks: 1.0, depends: 0.9, relates: 0.4 };
@@ -64,8 +61,9 @@ const tieOf = (ties, a, b) => (a && b ? ties.get(pairKey(a, b))?.strength ?? 0 :
 
 /** Urgency multiplier from a due date: 1.0 far away, up to 2.0 when due now or overdue. */
 export function urgency(dueDate, nowMs) {
-  if (!dueDate) return 1;
-  const days = (Date.parse(dueDate) - nowMs) / DAY;
+  const due = dueDate ? Date.parse(dueDate) : NaN;
+  if (Number.isNaN(due)) return 1; // no date, or one that doesn't parse: no urgency, never NaN
+  const days = (due - nowMs) / DAY;
   if (days <= 0) return 2;
   if (days >= 60) return 1;
   return 1 + (60 - days) / 60;
@@ -109,14 +107,15 @@ function findTeamBroker(people, ties, teamA, teamB, exclude = []) {
 
 /**
  * Accountable human for agent-owned work: the agent's human teammate with the
- * strongest tie to the person on the other side of the dependency.
+ * strongest tie to the person on the other side of the dependency. Null when no teammate
+ * has any tie to them: naming an arbitrary teammate would be a guess, not a finding.
  */
 export function findSteward(people, ties, team, otherHuman) {
   let best = null;
   for (const p of people) {
     if (p.kind === 'agent' || !p.teams.includes(team)) continue;
     const score = otherHuman ? tieOf(ties, p.id, otherHuman) : 0;
-    if (!best || score > best.score) best = { id: p.id, score };
+    if (score > 0 && (!best || score > best.score)) best = { id: p.id, score };
   }
   return best;
 }
@@ -139,7 +138,8 @@ export function analyse(snap, opts = {}) {
     const from = itemByKey.get(link.from);
     const to = itemByKey.get(link.to);
     if (!from || !to) continue;
-    if (from.status === 'Done' && to.status === 'Done') continue;
+    // Either side finished: the blocker is resolved, or the blocked work no longer waits.
+    if (from.status === 'Done' || to.status === 'Done') continue;
 
     const a = from.assignee ?? null;
     const b = to.assignee ?? null;
@@ -171,12 +171,12 @@ export function analyse(snap, opts = {}) {
     } else if (direct >= o.directThreshold) {
       coverage = 1; state = 'direct';
     } else {
+      // Below the threshold, coverage grows smoothly with the direct tie (no jump at the
+      // threshold); a strong colleague in common guarantees at least half.
       broker = findBroker(people, ties, a, b);
-      if (broker && broker.score >= o.directThreshold) {
-        coverage = 0.5; state = 'via-broker';
-      } else {
-        coverage = Math.min(direct / o.directThreshold, 0.25); state = 'gap';
-      }
+      const viaBroker = !!broker && broker.score >= o.directThreshold;
+      coverage = Math.max(direct / o.directThreshold, viaBroker ? 0.5 : 0);
+      state = viaBroker ? 'via-broker' : 'gap';
     }
     let steward = null;
     if (state === 'agent-owned') {
@@ -287,6 +287,7 @@ function explain(r, personById, teams) {
   }
   if (r.crossTeam) parts.push(`Crosses ${team(r.fromTeam)} and ${team(r.toTeam)}.`);
   if (r.steward) parts.push(`Accountable human to loop in: ${name(personById, r.steward.id)}.`);
+  else if (r.state === 'agent-owned') parts.push(`No accountable human is known yet: ask the agent's team who owns its work.`);
   if (r.broker) parts.push(`Best bridge: ${name(personById, r.broker.id)}.`);
   return parts.join(' ');
 }

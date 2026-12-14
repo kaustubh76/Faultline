@@ -99,7 +99,8 @@ export function buildInteractions() {
   at('priya', 'mei', 'comment', 58); at('priya', 'mei', 'mention', 74);
   // Ben bridges Identity and Mobile.
   add('ben', 'tom', 'comment', 3, 20); add('ben', 'tom', 'mention', 3, 20);
-  add('tom', 'zoe', 'mention', 1, 70);
+  // Tom and Zoe: one mention 45 days ago, too little on its own, so Ben is how they connect.
+  r(); at('tom', 'zoe', 'mention', 45); // r() keeps the random sequence of later pairs unchanged
   // Lots of chatter between Platform and Mobile that no dependency needs.
   add('raj', 'zoe', 'mention', 4, 30); add('kim', 'ben', 'mention', 3, 30);
   return out;
