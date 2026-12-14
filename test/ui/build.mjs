@@ -6,7 +6,7 @@ import { define, stamp } from '../../scripts/stamp.mjs';
 const out = new URL('./out/site/', import.meta.url);
 fs.mkdirSync(out, { recursive: true });
 const { outputFiles } = await build({
-  entryPoints: ['src/space-page/main.js'], bundle: true, format: 'iife', write: false, define,
+  entryPoints: ['src/space-page/main.js'], bundle: true, format: 'iife', write: false, define, loader: { '.md': 'text' },
   alias: { '@forge/bridge': './test/ui/mock-bridge.js' }, logLevel: 'warning',
 });
 fs.writeFileSync(new URL('app.js', out), stamp(outputFiles[0].text).code);

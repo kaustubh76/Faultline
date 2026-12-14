@@ -117,6 +117,13 @@ try {
     ok(await count('#faults .fl.covered') > 0, 'covered rows appear');
     await setValue('#show-covered', false);
   });
+  await step('the coding-agent card: MCP command for this app, and the skill copies or shows', async () => {
+    ok(/^claude mcp add --transport http faultline https:\/\/mcp\.atlassian\.com\/forge\/[0-9a-f-]{36}$/.test(await text('#mcp-cmd')), await text('#mcp-cmd'));
+    await b.click('#skill-copy');
+    await b.waitFor('window.__calls.some((c) => c[0] === "flag" && /SKILL.md copied|Text selected/.test(c[1]))');
+    const shown = await b.evaluate('!document.getElementById("skill-text").hidden');
+    if (shown) ok((await b.evaluate('document.getElementById("skill-text").value')).startsWith('---\nname: faultline'), 'the skill text is there to copy');
+  });
   await step('screenshot: real mode, 1280 px', async () => { await shot('real-1280.png'); });
   await step('real mode at 400 px fits the screen', async () => {
     await b.resize(400);

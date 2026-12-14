@@ -14,6 +14,8 @@ import { renderRow, renderHealedRow, renderCoveredRow } from '../ui/detail.js';
 import { esc, pct, ago, keyOf, inFocus, OPEN_RISK, HIGH_RISK } from '../ui/format.js';
 import * as pg from '../ui/playground.js';
 import { withTimeout } from '../data/timeout.js';
+import { MCP_COMMAND, SKILL_PATH } from '../ui/agents.js';
+import SKILL from '../../skills/faultline/SKILL.md';
 
 const AGENT = { type: 'forge', agentKey: 'faultline-broker', agentName: 'Faultline Broker' };
 const EMBED = document.body.dataset.embed ?? null;
@@ -322,20 +324,27 @@ function resetSample() {
   announce('The sample org is back to its starting state.');
 }
 
-async function copyTerm() {
-  const text = $('pg-term').textContent;
+/** Copies text; where the clipboard is blocked (some iframes), selects `el` for Cmd/Ctrl+C. */
+async function copyText(text, el, what = 'Copied') {
   try {
     await navigator.clipboard.writeText(text);
-    showFlag({ id: 'copied', title: 'Copied', type: 'success', isAutoDismiss: true });
+    showFlag({ id: 'copied', title: what, type: 'success', isAutoDismiss: true });
   } catch {
-    const r = document.createRange();
-    r.selectNodeContents($('pg-term'));
-    const s = getSelection();
-    s.removeAllRanges();
-    s.addRange(r);
+    if (el instanceof HTMLTextAreaElement) {
+      el.hidden = false;
+      el.focus();
+      el.select();
+    } else {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      const s = getSelection();
+      s.removeAllRanges();
+      s.addRange(r);
+    }
     showFlag({ id: 'copy', title: 'Text selected: press Cmd+C or Ctrl+C to copy', type: 'info', isAutoDismiss: true });
   }
 }
+const copyTerm = () => copyText($('pg-term').textContent, $('pg-term'));
 
 // ---------- actions ----------
 
@@ -455,7 +464,7 @@ $('map').addEventListener('focusout', hideTip);
 
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-team],[data-pair],[data-clear],button,a');
-  if (!t || !data && !t.dataset.mode && t.id !== 'try-sample' && t.id !== 'retry') return;
+  if (!t || !data && !t.dataset.mode && !['try-sample', 'retry', 'mcp-copy', 'skill-copy'].includes(t.id)) return;
   const d = t.dataset;
   if (d.team !== undefined) { const f = { team: d.team }; setFocus(sameFocus(ui.focus, f) ? null : f); return; }
   if (d.pair !== undefined) { const f = { pair: d.pair }; setFocus(sameFocus(ui.focus, f) ? null : f); return; }
@@ -480,7 +489,9 @@ document.addEventListener('click', (e) => {
   if (t.id === 'retry') { if (ui.mode === 'sample') { epoch++; sample = pg.createSample(); } load(); return; }
   if (t.id === 'refresh') { load(true); return; }
   if (t.id === 'pg-reset') { resetSample(); return; }
-  if (t.id === 'pg-copy') copyTerm();
+  if (t.id === 'pg-copy') { copyTerm(); return; }
+  if (t.id === 'mcp-copy') { copyText(MCP_COMMAND, $('mcp-cmd'), 'Command copied'); return; }
+  if (t.id === 'skill-copy') copyText(SKILL, $('skill-text'), 'SKILL.md copied');
 });
 
 document.addEventListener('keydown', (e) => {
@@ -501,6 +512,9 @@ new ResizeObserver(() => data && drawMap()).observe($('mapfig'));
 addEventListener('error', (e) => report(e.error ?? e.message, 'window'));
 addEventListener('unhandledrejection', (e) => report(e.reason, 'promise'));
 $('build').textContent = `Build ${BUILD}`;
+$('mcp-cmd').textContent = MCP_COMMAND;
+$('skill-path').textContent = SKILL_PATH;
+$('skill-text').value = SKILL;
 if (EMBED) {
   for (const b of document.querySelectorAll('[data-mode]')) b.closest('.seg').hidden = true;
   $('refresh').hidden = true;

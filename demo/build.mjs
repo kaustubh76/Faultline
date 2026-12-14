@@ -10,7 +10,7 @@ const read = (p) => fs.readFileSync(at(p), 'utf8');
 
 const { outputFiles, metafile } = await build({
   entryPoints: [at('demo/demo.js')], bundle: true, format: 'iife', platform: 'browser', target: 'es2020',
-  minify: true, write: false, logLevel: 'warning', define,
+  minify: true, write: false, logLevel: 'warning', define, loader: { '.md': 'text' },
   alias: { '@forge/bridge': at('demo/demo-bridge.js') },
   metafile: true,
   // The Day-1 probe is for development builds in Jira only; the demo never needs it.

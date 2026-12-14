@@ -59,3 +59,11 @@ test('ten teams fit without their circles overlapping, at full and phone width',
     for (const [x, y, r] of circles) assert.ok(x - r >= 0 && x + r <= width && y - r >= 0 && y + r <= height, `${width}px: a circle leaves the figure`);
   }
 });
+
+test('the coding-agent card points at this app', async () => {
+  const fs = await import('node:fs');
+  const { APP_UUID, MCP_COMMAND } = await import('../src/ui/agents.js');
+  const manifest = fs.readFileSync(new URL('../manifest.yml', import.meta.url), 'utf8');
+  assert.ok(manifest.includes(`ari:cloud:ecosystem::app/${APP_UUID}`), 'APP_UUID matches manifest.yml');
+  assert.match(MCP_COMMAND, new RegExp(`^claude mcp add --transport http faultline https://mcp\\.atlassian\\.com/forge/${APP_UUID}$`));
+});
