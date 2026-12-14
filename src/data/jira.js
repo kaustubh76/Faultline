@@ -58,6 +58,7 @@ export function toWorkItem(issue, teamOf = (projectKey) => projectKey) {
   const done = f.status?.statusCategory?.key === 'done';
   return {
     key: issue.key,
+    id: issue.id ?? null, // numeric id: Jira events name work items by id
     summary: f.summary,
     assignee: f.assignee?.accountId ?? null,
     assigneeName: f.assignee?.displayName ?? null,

@@ -13,6 +13,9 @@ const SITUATION = {
   gap: "The two owners haven't been in touch in Jira comments or mentions in the last 90 days. ",
 };
 
+/** One sentence on the owners' situation, by state: no names, no counts. */
+export const situation = (state) => SITUATION[state] ?? SITUATION.gap;
+
 export function bridgeComment({ fault, peopleById, otherKey, due }) {
   const a = peopleById.get(fault.a);
   const b = peopleById.get(fault.b);
@@ -23,7 +26,7 @@ export function bridgeComment({ fault, peopleById, otherKey, due }) {
     if (p && p.kind !== 'agent' && !who.some((x) => x.id === p.id)) who.push(p);
   }
   const line = [text('Faultline: this work depends on '), text(otherKey), text('. ')];
-  line.push(text(SITUATION[fault.state] ?? SITUATION.gap));
+  line.push(text(situation(fault.state)));
   if (due) line.push(text(`First due date: ${due}. `));
   const ask = [text('Proposing a 15-minute sync between ')];
   who.forEach((p, i) => { ask.push(mention(p)); ask.push(text(i < who.length - 2 ? ', ' : i === who.length - 2 ? ' and ' : '. ')); });

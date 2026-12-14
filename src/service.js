@@ -11,7 +11,7 @@ import { Queue } from '@forge/events';
 import { forgeClient } from './data/client.js';
 import { collect, BUDGETS } from './data/collect.js';
 import { twgEnricher } from './data/twg.js';
-import { ttlCache, store } from './data/cache.js';
+import { store } from './data/cache.js';
 import { getComments, addComment, ISSUE_KEY, PROJECT_KEY } from './data/jira.js';
 import { analyse } from './engine/faultline.js';
 import { evaluateBridge, nudgeComment } from './engine/bridges.js';
@@ -30,8 +30,9 @@ const bridgeKey = (from, to) => `bridge:${from}__${to}`;
 export function checkKey(key) { if (!ISSUE_KEY.test(key)) throw new Error('Give a work item key, for example PAY-142.'); return key; }
 export function checkProject(pk) { if (!PROJECT_KEY.test(pk)) throw new Error('Give a Jira space key, for example PAY.'); return pk; }
 
+/** A fresh enricher per request, as the user, with no shared cache (WP3). */
 function enricher(cloudId) {
-  return twgEnricher({ cloudId, cache: ttlCache(6 * 3600 * 1000) });
+  return twgEnricher({ cloudId });
 }
 
 /** Work item panel: live, small scope, as the user, with the Teamwork Graph. */
