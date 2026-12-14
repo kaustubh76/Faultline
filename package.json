@@ -10,7 +10,7 @@
   "scripts": {
     "build": "node scripts/build-ui.mjs",
     "test": "node --test test/*.test.js",
-    "test:ui": "node test/ui/build.mjs && node demo/build.mjs && node test/ui/run.mjs",
+    "test:ui": "node scripts/build-ui.mjs && node test/ui/build.mjs && node demo/build.mjs && node test/ui/run.mjs",
     "seed": "node seed/seed.mjs",
     "inspect": "node scripts/inspect-site.mjs",
     "forge": "forge",

@@ -30,14 +30,25 @@ Forge, Rovo, MCP or the Teamwork Graph should point at a line here.
 | Relationships useful for a talk map: `atlassian_user_created_jira_work_item_comment`, `atlassian_user_mentioned_in_jira_work_item_comment`, `atlassian_user_contributed_to_jira_work_item`. Names are taken from the docs' URLs; still to verify in the Query Builder. | Relationship-types reference |
 | Installing an app with Teamwork Graph scopes needs an org admin; Atlassian says to install such apps on test organisations only | Teamwork Graph docs |
 
+## Live on one-atlas-dzhu (10–14 Dec 2026)
+
+| Fact | How we know |
+| --- | --- |
+| Functions run and `console` output reaches `forge logs` on `nodejs26.x` (Node v26.14): the hourly job's `FAULTLINE_HOURLY` line every hour since 11 Dec | `forge logs -e development` |
+| Jira delivers product events to this install: a Relates link the app made (PLAT-33509 ↔ PLAT-33508, removed 20 s later) fired `avi:jira:created:issuelink` | Self-test, 13 Dec 16:11Z |
+| `jira:projectPage` is a **tab in the space's horizontal tab bar** (maybe under More), not a sidebar item; URL `/jira/{projectType}/projects/{key}/apps/{appId}/{envId}`. `jira:issuePanel` is an **icon button** under the work item title; only people who can edit the item see it. | Forge module docs (11 Dec); first live check found neither |
+| A web trigger (even a development-only ping) costs the app its Runs on Atlassian eligibility and forces a major version | `forge lint` `MAJOR_VERSION_RULE`, 11 Dec |
+| The app cannot list a site's UI extensions through the GraphQL gateway (`extensionContexts`): missing scopes | Self-test, 13 Dec |
+| `app.rovo` added (tag `fltline`); lint clean | `forge lint`, 14 Dec |
+
 ## Day-1 checks (S1–S7)
 
 | Check | Result | Decision |
 | --- | --- | --- |
-| S1 seeded data: GOOD, PARTIAL or EMPTY | pending | |
-| S2 `requestJira` and `requestTeamworkGraph` from Custom UI; time to collect in the browser | pending | Design gate |
-| S3 curated team queries; S3b persisted talk-map query | pending | Teamwork Graph depth |
-| S4 trigger and action payloads | pending | WP4, WP5 |
-| S5 Broker in Rovo Chat, response time | pending | Agents bonus |
+| S1 seeded data: GOOD, PARTIAL or EMPTY | 14 Dec, as the app, per software space with the page's budget: **MOBL GOOD**: 64 dependencies, 58 cross-team, 21 open fault lines, 3 at risk 70+ (MOBL-12 → MC-42 at 100, MOBL-12 → MC-8 at 80 with a bridge person, LEO-10 → MOBL-5 at 80), 6 people, 51 unassigned work items, read in 8.7 s. PLAT, MSD PARTIAL (2–3 dependencies, no open fault line); MP, TD EMPTY. | Phase 4 uses MOBL's real data; no persona accounts unless the story needs one. Unassigned work shows as "Unowned". |
+| S2 `requestJira` and `requestTeamworkGraph` from Custom UI; time to collect in the browser | pending: the page has not been opened yet (the probe runs on first open) | Design decided 13 Dec without it: compute on the backend as the viewer, kept 15 min per viewer (WP3) |
+| S3 curated team queries; S3b persisted talk-map query | pending (S3a runs with the probe; S3b needs the Query Builder) | Teamwork Graph depth; scopes trimmed if S3b doesn't happen |
+| S4 trigger and action payloads | Trigger (13 Dec): flat payload `id, sourceIssueId, destinationIssueId, sourceProjectId, destinationProjectId, issueLinkType, atlassianId, eventType, selfGenerated, permissions, timestamp, context{cloudId, moduleKey, userAccess}`; no `issueLink` wrapper. Action payload: pending (Broker not tried yet). | WP4 reads the flat fields and finds the link in either direction; `selfGenerated` guard plus `filter.ignoreSelf` |
+| S5 Broker in Rovo Chat, response time | pending: the Broker didn't appear on 10 Dec, before anyone looked for it in Rovo Chat; demo sites include Rovo | Agents bonus |
 | S6 `who-to-talk-to` over MCP from Claude Code | pending | MCP bonus |
 | S7 free judge site without Rovo | pending | Judge instructions |
