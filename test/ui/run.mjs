@@ -278,7 +278,7 @@ try {
     await step('demo: no PR, meeting, shared-page or not-yet-true privacy claims', async () => {
       const body = await b.evaluate('document.body.innerText');
       ok(!/PR review|meetings?\b|co-edited|shared pages?/i.test(body), 'claim found');
-      ok(!/reads only what/i.test(body), 'the "reads only what you can see" claim waits for WP3');
+      ok(/shows you only what you can see/i.test(body), 'the privacy promise (true since WP3: computed as the viewer)');
     });
     await step('demo: noindex until submission, and a build stamp', async () => {
       ok(await count('meta[name="robots"][content="noindex"]') === 1, 'noindex');

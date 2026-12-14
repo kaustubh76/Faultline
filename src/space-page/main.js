@@ -197,7 +197,7 @@ function draw() {
   $('ndeps').textContent = d.requirements;
   $('status').textContent = d.sample
     ? 'Sample data: Northwind Pay, 5 teams, 13 people, 2 agents. Not your Jira.'
-    : `Computed ${ago(d.computedAt)}${d.cached ? ' · refreshing in the background' : ''}.`;
+    : `Computed ${ago(d.computedAt)} as you, from what you can see in Jira${d.cached ? '. Refresh reads it again' : ''}.`;
   $('headline').textContent = headline(d);
   $('notes').innerHTML = (d.notes ?? []).map((n) => `<li>${esc(n)}</li>`).join('');
   $('notes-wrap').hidden = !(d.notes ?? []).length;
@@ -229,7 +229,7 @@ function renderFocusChip() {
 function renderFaults() {
   const d = data;
   if (!d.requirements) {
-    $('faults').innerHTML = `<div class="empty"><b>Nothing to coordinate yet.</b><p>Faultline looks at work items in this space that block, or are blocked by, other work. Link work items with "blocks" and they appear here within the hour, or right away with Refresh.</p><button class="btn" id="try-sample">See it on the sample org</button></div>`;
+    $('faults').innerHTML = `<div class="empty"><b>Nothing to coordinate yet.</b><p>Faultline looks at work items in this space that block, or are blocked by, other work. Link work items with "blocks", then press Refresh.</p><button class="btn" id="try-sample">See it on the sample org</button></div>`;
     return;
   }
   const bridges = d.bridges ?? [];
@@ -478,7 +478,7 @@ document.addEventListener('click', (e) => {
   if (d.mode) { setMode(d.mode); return; }
   if (t.id === 'try-sample') { setMode('sample'); return; }
   if (t.id === 'retry') { if (ui.mode === 'sample') { epoch++; sample = pg.createSample(); } load(); return; }
-  if (t.id === 'refresh') { invoke('refresh').catch(() => {}); load(true); return; }
+  if (t.id === 'refresh') { load(true); return; }
   if (t.id === 'pg-reset') { resetSample(); return; }
   if (t.id === 'pg-copy') copyTerm();
 });

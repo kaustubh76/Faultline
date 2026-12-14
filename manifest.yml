@@ -106,12 +106,6 @@ modules:
     - key: hourly-job
       function: hourly
       interval: hour
-  consumer:
-    - key: recompute-consumer
-      queue: faultline-recompute
-      resolver:
-        function: recompute
-        method: recompute
   function:
     - key: resolver
       handler: resolvers/index.handler
@@ -122,9 +116,6 @@ modules:
     - key: hourly
       handler: triggers/jobs.hourly
       timeoutSeconds: 600
-    - key: recompute
-      handler: triggers/jobs.recomputeResolver
-      timeoutSeconds: 900
 resources:
   - key: issue-panel
     path: src/frontend/issue-panel.jsx

@@ -27,7 +27,7 @@ async function handle(payload) {
   try {
     if (action === 'find-fault-lines') {
       const pk = checkProject(String(payload.projectKey ?? ctx.jira?.projectKey ?? '').toUpperCase());
-      const v = await spaceView({ projectKey: pk, cloudId });
+      const v = await spaceView({ projectKey: pk, cloudId, accountId: ctx.accountId ?? null });
       return {
         space: pk,
         congruence: pct(v.congruence),

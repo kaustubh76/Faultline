@@ -10,7 +10,7 @@ const manifest = fs.readFileSync(new URL('../manifest.yml', import.meta.url), 'u
 const handlers = [...manifest.matchAll(/^\s+handler:\s*([\w/-]+)\.(\w+)\s*$/gm)].map((m) => ({ file: m[1], name: m[2] }));
 
 test('manifest lists the function handlers', () => {
-  assert.ok(handlers.length >= 5, `found ${handlers.length} handlers`);
+  assert.ok(handlers.length >= 4, `found ${handlers.length} handlers`);
 });
 
 for (const { file, name } of handlers) {
