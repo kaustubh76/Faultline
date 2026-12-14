@@ -5,9 +5,9 @@
 <!-- noindex until the Codegeist submission (Phase 7) -->
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Faultline interactive demo</title>
+<title>Faultline: live on a Jira site</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%230c66e4'/%3E%3Cpath d='M5 18 L10 11 L13 14 L19 6' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<meta name="claude:search" content="An interactive demo of Faultline, a Jira app that overlays two maps of an organisation: which work blocks which, and which people actually talk. Click teams on a team map, expand fault lines to see the evidence and the risk breakdown, open a bridge and watch a dependency heal, link work items, and see what a coding agent is told. Runs on a fictional sample company in the browser; looks like a product dashboard with a network diagram.">
+<meta name="claude:search" content="Faultline, a Jira app that overlays two maps of an organisation: which work blocks which, and which people actually talk. This page runs the real app against a live demo Jira site: a team map, fault lines with evidence and a risk breakdown, a real work item with its comments, opening a real bridge (passcode), and an AI Broker that answers through Faultline's tools. Looks like a product dashboard with a network diagram.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
 <style>
@@ -57,37 +57,50 @@ h1,h2,h3,.brand{font-family:"Space Grotesk",Inter,sans-serif;text-wrap:balance}
 .broker{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:24px;margin-top:16px;align-items:start}@media(max-width:820px){.broker{grid-template-columns:minmax(0,1fr)}}
 .starters{display:flex;flex-direction:column;gap:8px;align-items:flex-start}.btn.ghost{background:var(--bg);color:var(--ink);border:1px solid var(--line);text-align:left;min-height:40px}
 .chat{border:1px solid var(--line);border-radius:12px;padding:14px;min-height:260px;max-height:460px;overflow:auto;display:flex;flex-direction:column;gap:10px;background:var(--bg)}
-.chat:empty::before{content:"Pick a question on the left.";color:var(--mute)}
+.chat:empty::before{content:"Pick a question, or ask your own below.";color:var(--mute)}
 .bubble{padding:10px 12px;border-radius:10px;font-size:14px;max-width:92%}.bubble.u{align-self:flex-end;background:var(--brand);color:var(--on-brand)}.bubble.b{background:var(--panel)}
 .how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:16px}.how h3{font-size:18px;margin:0 0 6px}.how p{color:var(--mute);margin:0}@media(max-width:820px){.how{grid-template-columns:minmax(0,1fr)}}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);max-width:min(520px,calc(100vw - 32px));padding:10px 16px;border-radius:8px;background:var(--ds-background-neutral-bold);color:#fff;font-size:14px;box-shadow:0 4px 14px #0004;z-index:10}
 .foot{font-size:13px;color:var(--mute)}
+.framebar{flex-wrap:wrap}.pick{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:12px;color:var(--mute)}.pick select,.ipick select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:3px 6px}
+.ipick{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute);margin:-4px 0 12px}
+.tag.live{background:var(--ds-background-success);color:var(--ds-text-success)}.crumb a{margin-left:6px;font-weight:500}
+.ctext{white-space:pre-wrap;overflow-wrap:anywhere}
+.livebar{display:flex;gap:10px;align-items:flex-start;padding:10px 14px;border:1px solid var(--ds-border-warning);background:var(--ds-background-warning);border-radius:10px;margin-top:12px;font-size:14px}
+.askrow{grid-column:1/-1;display:flex;gap:8px}.askrow input{flex:1;min-width:0;font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.bubble.err{background:var(--ds-background-danger);color:var(--ds-text-danger)}.bubble.pending{color:var(--mute);font-style:italic}
+.used{margin-top:8px;font-size:12px;color:var(--mute)}
+#pass-dlg{border:1px solid var(--line);border-radius:12px;padding:20px;max-width:420px;background:var(--bg);color:var(--ink)}#pass-dlg::backdrop{background:#0006}
+#pass-dlg input{width:100%;box-sizing:border-box;font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:8px;margin:10px 0 14px;background:var(--bg);color:var(--ink)}
+#pass-dlg menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:0}
 </style>
 </head>
-<body data-embed="demo">
+<body data-embed="live">
 
 <section class="band hero"><div class="wrap">
   <div class="brand"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" class="logo-bg"/><path d="M5 18 L10 11 L13 14 L19 6" class="logo-line"/></svg>Faultline</div>
   <h1>Find the cross-team dependencies where the people involved aren't talking.</h1>
   <p>Dependency maps show what blocks what. Faultline lays a second map on top, who actually talks to whom in Jira, and flags the dependencies where the two owners haven't been in touch. Then it helps them start talking.</p>
-  <p class="small mute">Sample org "Northwind Pay": 5 teams, 13 people, 2 agents, all fictional. Everything below runs Faultline's real code in your browser; nothing is sent anywhere.</p>
+  <p class="small mute">Live: this page runs Faultline's real code against its demo Jira site, with real work items and real comments by real people, read through one demo account. In your own Jira, Faultline shows you only what you can see. The Sample org switch shows a fictional company instead.</p>
+  <div class="livebar" id="live-note" hidden><b>Not connected yet.</b> This site's server isn't connected to the demo Jira site yet. Switch to the Sample org to try Faultline meanwhile.</div>
   <nav class="jump" aria-label="Sections"><a href="#app">Try the page</a><a href="#issue">In a work item</a><a href="#broker">The Broker</a><a href="#how">How it works</a></nav>
 </div></section>
 
 <section class="band app" id="app"><div class="wrap">
   <div class="frame">
-    <div class="framebar" aria-hidden="true"><i></i><i></i><i></i><span>Faultline page in a Jira space · sample org</span></div>
+    <div class="framebar"><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i><span>Faultline page in a Jira space, live</span><label class="pick">Space <select id="space-pick" disabled></select></label></div>
 <!--APP-->
   </div>
 </div></section>
 
 <section class="band alt" id="issue"><div class="wrap">
   <h2>Inside a work item: the Faultline panel</h2>
-  <p class="mute">What Arjun sees on PAY-142. One click opens a bridge: a comment on both work items, mentioning both owners and the person who has worked with each. When the other owner replies, the map above heals too.</p>
+  <p class="mute">A real work item from the demo Jira site, with its real comments. One click opens a bridge: a comment on both work items, mentioning both owners and the person who has worked with each. It posts to Jira for real, so it asks for the demo passcode. When the other owner replies, the dependency turns covered.</p>
   <div class="issue">
     <div class="imain">
-      <div class="crumb">Payments / PAY-142 <span class="tag">Simulated</span></div>
-      <h3>Move ledger writes to idempotency keys</h3>
+      <label class="ipick">Work item <select id="item-pick" disabled></select></label>
+      <div class="crumb" id="issue-crumb"></div>
+      <h3 id="issue-title">Reading the work item from Jira…</h3>
       <div id="issue-fields"></div>
       <h4 class="phead act">Activity</h4>
       <div id="activity"></div>
@@ -97,11 +110,12 @@ h1,h2,h3,.brand{font-family:"Space Grotesk",Inter,sans-serif;text-wrap:balance}
 </div></section>
 
 <section class="band" id="broker"><div class="wrap">
-  <h2>Faultline Broker, the Rovo agent</h2>
-  <p class="mute">In Jira, you chat with the Broker in Rovo, and it calls Faultline's actions. Here the replies are simulated: built from the same engine output, with no AI.</p>
+  <h2>Faultline Broker</h2>
+  <p class="mute">Ask in your own words. The Broker here is Gemini, and it answers only by calling Faultline's read tools on the live data: the same find-fault-lines, check-coordination and who-to-talk-to that back the Rovo agent and coding agents in Jira. It can't post anything.</p>
   <div class="broker">
     <div class="starters" id="starters"></div>
     <div class="chat" id="chat" aria-live="polite"></div>
+    <form class="askrow" id="ask"><input id="q" name="q" maxlength="500" autocomplete="off" placeholder="Ask about a space or a work item, for example NWPAY-1" aria-label="Ask the Broker"><button class="btn" id="ask-btn">Ask</button></form>
   </div>
 </div></section>
 
@@ -112,8 +126,17 @@ h1,h2,h3,.brand{font-family:"Space Grotesk",Inter,sans-serif;text-wrap:balance}
     <div><h3>2. Who actually talks</h3><p>Shared Jira comment threads and @mentions between the owners, recency-weighted over 90 days, with Atlassian Teams to tell teams apart. Everything is computed as the person viewing it, so Faultline shows you only what you can see.</p></div>
     <div><h3>3. The gap, and who can close it</h3><p>Uncovered dependencies are fault lines. The bridge is the person with the strongest two-step link between the owners. Agent-owned work always gets an accountable human.</p></div>
   </div>
-  <p class="foot">Faultline is a Forge app for Jira. It reports on dependencies and never ranks people. All names on this page are sample data.</p>
+  <p class="foot">Faultline is a Forge app for Jira. It reports on dependencies and never ranks people. The live data on this page comes from Faultline's demo Jira site; the people there are demo accounts, and the Sample org is fictional.</p>
 </div></section>
+
+<dialog id="pass-dlg" aria-labelledby="pass-title">
+  <form method="dialog">
+    <h3 id="pass-title">Demo passcode</h3>
+    <p class="small" data-pass-msg></p>
+    <input type="password" name="passcode" autocomplete="off" aria-label="Demo passcode">
+    <menu><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn" value="ok">Open the bridge</button></menu>
+  </form>
+</dialog>
 
 <script>/*APPJS*/</script>
 </body>

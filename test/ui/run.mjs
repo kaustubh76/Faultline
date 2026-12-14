@@ -1,11 +1,14 @@
 // Clicks through the space page (real, sample, empty and failure modes) and the demo site in
 // headless Chrome, fails on any unexpected console error, and saves screenshots to test/ui/out/.
 // Run with: npm run test:ui
-// Against the deployed public demo only: node test/ui/run.mjs --demo-url https://…
+// Against the deployed public site only (read-only): node test/ui/run.mjs --demo-url https://… [--chat]
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { launch } from './cdp.mjs';
+import { startLiveSite, PASSCODE } from './live-server.mjs';
+import { startServer } from '../../web/dev-server.mjs';
+import { createApi } from '../../web/core.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.join(here, 'out');
@@ -13,8 +16,6 @@ const SITE = pathToFileURL(path.join(out, 'site', 'index.html')).href;
 const DEMO = path.resolve(here, '../../demo/dist/index.html');
 const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };
 const DEMO_URL = arg('--demo-url');
-const demoTarget = DEMO_URL ?? (fs.existsSync(DEMO) ? pathToFileURL(DEMO).href : null);
-const demoShot = DEMO_URL ? 'demo-live' : 'demo';
 
 const b = await launch({ ignore: [/fonts\.(googleapis|gstatic)\.com/] });
 const shots = [];
@@ -29,12 +30,16 @@ const noOverflow = async (w) => ok(await b.evaluate('document.documentElement.sc
 const shot = async (name) => shots.push(await b.screenshot(path.join(out, name)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const callsOf = (name) => b.evaluate(`window.__calls.filter((c) => c[0] === ${q(name)}).length`);
-/** Runs fn; the page's own "Faultline …" error logs since `from` are expected, anything else is not. */
-async function expectErrors(from, fn) {
+/**
+ * Runs fn; the page's own "Faultline …" error logs since `from` are expected, and so are the HTTP
+ * statuses in `allow` (Chrome logs every 4xx/5xx answer, for example a wrong passcode's 401).
+ */
+async function expectErrors(from, fn, allow = []) {
   const n = from;
   await fn();
+  await sleep(400); // Chrome reports a failed request's console line a moment later
   const extra = b.errors.splice(n);
-  ok(extra.every((e) => /^Faultline /.test(e)), `unexpected console errors: ${extra.join(' | ')}`);
+  ok(extra.every((e) => /^Faultline /.test(e) || allow.some((re) => re.test(e))), `unexpected console errors: ${extra.join(' | ')}`);
 }
 
 async function step(name, fn) {
@@ -277,45 +282,151 @@ try {
   });
   }
 
-  // ---------------- Demo site ----------------
-  if (demoTarget) {
-    await goto(demoTarget);
-    await step('demo: the page runs the same app in sample mode', async () => {
-      await b.waitFor('document.querySelector("#faults .fl")');
-      ok(await count('#map g.team') === 5, 'five teams');
-      ok(await b.evaluate('getComputedStyle(document.querySelector("[data-mode]").closest(".seg")).display === "none"'), 'no "This space" switch on screen');
-      ok(await b.evaluate('getComputedStyle(document.getElementById("refresh")).display === "none"'), 'no Refresh button on screen');
+  // ---------------- The public site, live (demo/dist + /api on the mock Jira) ----------------
+  if (DEMO_URL) {
+    // The deployed site: read-only checks. Nothing is posted; one real Broker question with --chat.
+    await goto(DEMO_URL);
+    await step('deployed site: the live page reads the demo Jira site', async () => {
+      await b.waitFor('document.querySelector("#faults .fl, #faults .empty")', 40000);
+      ok(await count('#faults .empty.err') === 0, `error card: ${await text('#faults')}`);
+      ok((await text('#status')).includes('from the demo Jira site'), await text('#status'));
+      ok(await count('#space-pick option') >= 1, 'the space picker is filled');
+      console.log(`    ${await text('#status')}`);
     });
-    await step('demo: the simulated work-item panel opens a bridge and heals the map', async () => {
-      const before = await text('#cong');
-      await b.click('#issue [data-bridge="IDN-77>PAY-142"]');
-      await b.waitFor('document.querySelectorAll("#activity .cmt").length === 2', 4000);
-      await b.waitFor(`document.getElementById("cong").textContent !== ${q(before)}`);
-      ok((await text('#issue-panel')).includes('Connected'), 'the panel shows Connected');
+    await step('deployed site: a real work item with its comments', async () => {
+      await b.waitFor('document.getElementById("issue-crumb").textContent.includes("Live from Jira")', 30000);
+      ok((await text('#issue-panel')).length > 0, 'the panel is drawn');
     });
-    await step('demo: Broker chat answers from the engine', async () => {
-      await b.click('#starters button');
-      await b.waitFor('document.querySelectorAll("#chat .bubble").length >= 2');
-      ok((await text('#chat')).includes('Congruence'), 'an answer with the score');
-    });
-    await step('demo: no PR, meeting, shared-page or not-yet-true privacy claims', async () => {
-      const body = await b.evaluate('document.body.innerText');
-      ok(!/PR review|meetings?\b|co-edited|shared pages?/i.test(body), 'claim found');
-      ok(/shows you only what you can see/i.test(body), 'the privacy promise (true since WP3: computed as the viewer)');
-    });
-    await step('demo: noindex until submission, and a build stamp', async () => {
+    if (process.argv.includes('--chat')) {
+      await step('deployed site: the Broker answers through Faultline\'s tools (real Gemini)', async () => {
+        await b.click('#starters [data-starter]');
+        await b.waitFor('document.querySelector("#chat .used, #chat .bubble.err")', 40000);
+        ok(await count('#chat .bubble.err') === 0, `Broker error: ${await text('#chat')}`);
+        console.log(`    ${(await text('#chat .bubble.b:last-child')).slice(0, 160)}`);
+      });
+    }
+    await step('deployed site: noindex and a build stamp', async () => {
       ok(await count('meta[name="robots"][content="noindex"]') === 1, 'noindex');
       ok(/^Build [0-9a-f]{7}$/.test(await text('#build')), `build: ${await text('#build')}`);
-      console.log(`    demo ${await text('#build')}`);
+      console.log(`    site ${await text('#build')}`);
     });
-    await step(`screenshot: ${demoShot}, 1280 px and 400 px`, async () => {
-      await shot(`${demoShot}-1280.png`);
+    await step('screenshot: site-live, 1280 px and 400 px', async () => {
+      await shot('site-live-1280.png');
       await b.resize(400);
       await noOverflow(400);
-      await shot(`${demoShot}-400.png`);
+      await shot('site-live-400.png');
     });
+  } else if (fs.existsSync(DEMO)) {
+    const live = await startLiveSite();
+    try {
+      const ledger = live.keyOf('Move ledger writes');
+      const replicas = live.keyOf('Ledger read replicas');
+      await goto(live.url);
+      await step('site: the real space page reads the demo Jira through the site\'s server', async () => {
+        await b.waitFor('document.querySelector("#faults .fl")', 15000);
+        ok((await text('#status')).includes('from the demo Jira site'), await text('#status'));
+        ok(await b.evaluate('document.getElementById("space-pick").value') === 'NWPAY', 'the space picker shows NWPAY');
+        ok(await count('#space-pick option') === 3, 'three spaces to pick');
+        ok(await b.evaluate('getComputedStyle(document.querySelector("[data-mode]").closest(".seg")).display !== "none"'), 'This space / Sample org switch on screen');
+        ok(await b.evaluate('getComputedStyle(document.getElementById("refresh")).display !== "none"'), 'Refresh on screen');
+        ok((await text('#faults')).includes('priya'), 'the bridge person from the real cast');
+      });
+      await step('site: the work item is real, with its fields and its comments from Jira', async () => {
+        await b.waitFor(`document.getElementById("issue-title").textContent === "Move ledger writes to idempotency keys"`, 10000);
+        ok((await text('#issue-crumb')).includes('Live from Jira'), 'labelled live');
+        ok((await text('#issue-fields')).includes('Is blocked by'), 'the blocker');
+        ok((await text('#issue-panel')).includes('Risk'), 'the panel shows the fault line');
+        await setValue('#item-pick', replicas);
+        await b.waitFor('document.querySelectorAll("#activity .cmt").length === 3', 10000);
+        ok((await text('#activity')).includes('replica lag numbers'), 'the real thread');
+        ok((await text('#issue-panel')).includes('Covered'), 'that one is covered');
+        await setValue('#item-pick', ledger);
+        await b.waitFor(`document.getElementById("issue-title").textContent.startsWith("Move ledger")`, 10000);
+      });
+      await step('site: the Broker answers through Faultline\'s tools', async () => {
+        await b.click('#starters [data-starter]');
+        await b.waitFor('document.querySelector("#chat .used")', 10000);
+        ok((await text('#chat .used')).includes('find-fault-lines'), await text('#chat .used'));
+        ok((await text('#chat')).includes('Congruence'), 'an answer from the tool output');
+        ok(await count('#chat .bubble.b b') > 0, '**bold** is rendered, safely');
+      });
+      await step('site: your own question, and "Ask the Broker" on a fault line', async () => {
+        await setValue('#q', `Who should I talk to before I start ${ledger}?`, 'input');
+        await b.evaluate('document.getElementById("ask").requestSubmit()');
+        await b.waitFor('document.querySelectorAll("#chat .used").length === 2', 10000);
+        ok((await text('#chat')).includes('who-to-talk-to'), 'the consult tool');
+        await b.click('#faults [data-ask]');
+        await b.waitFor('document.querySelectorAll("#chat .used").length === 3', 10000);
+        ok(await b.evaluate('document.getElementById("q").value === ""'), 'the box is cleared');
+      });
+      await step('site: a bridge asks for the passcode; a wrong one posts nothing; the right one posts two real comments', () => expectErrors(b.errors.length, async () => {
+        const before = live.comments();
+        await b.click('#issue [data-panel-bridge]');
+        await b.waitFor('document.getElementById("pass-dlg").open');
+        await b.evaluate('(() => { const d = document.getElementById("pass-dlg"); d.querySelector("input").value = "wrong"; d.querySelector("button[value=ok]").click(); })()');
+        await b.waitFor('document.getElementById("pass-dlg").open && document.querySelector("[data-pass-msg]").textContent.includes("not right")');
+        ok(live.comments() === before, 'a wrong passcode posts nothing');
+        await b.evaluate(`(() => { const d = document.getElementById("pass-dlg"); d.querySelector("input").value = ${q(PASSCODE)}; d.querySelector("button[value=ok]").click(); })()`);
+        await b.waitFor('document.getElementById("issue-panel").textContent.includes("Bridge open")', 10000);
+        ok(live.comments() === before + 2, `comments: ${live.comments() - before}`);
+        ok((await text('#activity')).includes('through Faultline'), 'the bridge comment shows in Activity');
+        await b.waitFor('document.querySelector("#faults .fl") && document.getElementById("faults").textContent.includes("Bridge open")', 15000);
+        await sleep(1500); // the page's re-read after the bridge redraws the panel: it must keep the bridge
+        ok((await text('#issue-panel')).includes('Bridge open'), `panel after the page re-read: ${await text('#issue-panel')}`);
+      }, [/status of 401 .*\/api\/bridge/]));
+      await step('screenshot: site, 1280 px', async () => { await shot('site-1280.png'); });
+      await step('site: when the other owner replies, the dependency turns covered', async () => {
+        await live.cast('reply', '--both');
+        await setValue('#item-pick', replicas);
+        await b.waitFor('document.querySelectorAll("#activity .cmt").length === 3', 10000);
+        await setValue('#item-pick', ledger);
+        await b.waitFor('document.getElementById("issue-panel").textContent.includes("Connected")', 10000);
+        ok((await text('#issue-panel')).includes('Every dependency is covered'), await text('#issue-panel'));
+        ok((await text('#activity')).includes('happy to sync'), "Mei's real reply");
+      });
+      await step('site: the Sample org still works on the live site', async () => {
+        await b.click('[data-mode="sample"]');
+        await b.waitFor('document.querySelectorAll("#map g.team").length === 5');
+        ok(!(await b.evaluate('document.getElementById("sample-banner").hidden')), 'the sample banner says so');
+        await b.click('[data-mode="real"]');
+        await b.waitFor('document.getElementById("status").textContent.includes("from the demo Jira site")', 15000);
+      });
+      await step('site: no PR, meeting or shared-page claims; noindex; a build stamp', async () => {
+        const body = await b.evaluate('document.body.innerText');
+        ok(!/PR review|meetings?\b|co-edited|shared pages?/i.test(body), 'claim found');
+        ok(/shows you only what you can see/i.test(body), 'the privacy promise, for Faultline in your own Jira');
+        ok(await count('meta[name="robots"][content="noindex"]') === 1, 'noindex');
+        ok(/^Build [0-9a-f]{7}$/.test(await text('#build')), `build: ${await text('#build')}`);
+        console.log(`    site ${await text('#build')}`);
+      });
+      await step('screenshot: site, 400 px', async () => {
+        await b.resize(400);
+        await noOverflow(400);
+        await shot('site-400.png');
+        await b.resize(1280);
+      });
+    } finally {
+      live.close();
+    }
+
+    // The same site before its server is connected to Jira: it says so and offers the sample.
+    const bare = await startServer({ api: createApi({ env: {} }) });
+    try {
+      await goto(bare.url);
+      await step('site, not connected yet: says so, and the Sample org works', async () => {
+        await expectErrors(b.errors.length, async () => {
+          await b.waitFor('document.querySelector("#faults .empty.err")', 10000);
+          ok(!(await b.evaluate('document.getElementById("live-note").hidden')), 'the not-connected note');
+          ok((await text('#faults')).includes("isn't connected to Jira yet"), await text('#faults'));
+          await b.click('#try-sample');
+          await b.waitFor('document.querySelectorAll("#map g.team").length === 5');
+        }, [/status of 503 .*\/api\/space/]);
+      });
+    } finally {
+      bare.server.close();
+    }
   } else {
-    console.log('- demo skipped: run "npm run demo" first');
+    console.log('- site skipped: run "npm run demo" first');
   }
 } finally {
   await b.close();

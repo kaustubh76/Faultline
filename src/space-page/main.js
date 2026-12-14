@@ -28,7 +28,7 @@ const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)'
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const ui = {
-  mode: EMBED ? 'sample' : 'real',
+  mode: EMBED === 'demo' ? 'sample' : 'real',
   layer: 'both',
   focus: null,            // null | { team } | { pair }
   expanded: new Set(),    // fault-line keys with their details open
@@ -130,7 +130,7 @@ function showError(e) {
   $('playground').hidden = true;
   $('sample-banner').hidden = true;
   $('focus-chip').innerHTML = '';
-  const second = ui.mode === 'sample' || EMBED ? '' : '<button class="btn subtle" id="try-sample">See it on the sample org</button>';
+  const second = ui.mode === 'sample' || EMBED === 'demo' ? '' : '<button class="btn subtle" id="try-sample">See it on the sample org</button>';
   $('faults').innerHTML = `<div class="empty err" role="alert"><b>Couldn't load Faultline.</b><p>${esc(failText(e))}</p><div class="row"><button class="btn" id="retry">${ui.mode === 'sample' ? 'Start the sample again' : 'Try again'}</button>${second}</div></div>`;
 }
 
@@ -212,13 +212,16 @@ function draw() {
   $('ndeps').textContent = d.requirements;
   $('status').textContent = d.sample
     ? 'Sample data: Northwind Pay, 5 teams, 13 people, 2 agents. Not your Jira.'
-    : `Computed ${ago(d.computedAt)} as you, from what you can see in Jira${readText(d.stats)}${d.cached ? '. Refresh reads it again' : ''}.`;
+    : d.live
+      ? `Read ${ago(d.computedAt)} from the demo Jira site, through the Faultline demo account${readText(d.stats)}. Refresh reads it again.`
+      : `Computed ${ago(d.computedAt)} as you, from what you can see in Jira${readText(d.stats)}${d.cached ? '. Refresh reads it again' : ''}.`;
   $('headline').textContent = headline(d);
   $('notes').innerHTML = (d.notes ?? []).map((n) => `<li>${esc(n)}</li>`).join('');
   $('notes-wrap').hidden = !(d.notes ?? []).length;
   keepFocus(() => { drawMap(); renderFocusChip(); renderFaults(); renderPairs(); });
   renderPlayground();
   if (d.sample) document.dispatchEvent(new CustomEvent('faultline:sample', { detail: { sample, view: d } }));
+  else document.dispatchEvent(new CustomEvent('faultline:view', { detail: { view: d } })); // the public site's live sections
 }
 
 function drawMap() {
@@ -434,6 +437,7 @@ async function realBridge(key) {
   ui.expanded.add(key);
   keepFocus(renderFaults);
   announce(`Bridge opened on ${f.from} and ${f.to}.`);
+  document.dispatchEvent(new CustomEvent('faultline:bridge', { detail: { from: f.from, to: f.to } }));
 }
 
 function ask(key) {
@@ -446,7 +450,7 @@ function ask(key) {
 }
 
 function setMode(m) {
-  if (EMBED && m !== 'sample') return;
+  if (EMBED === 'demo' && m !== 'sample') return;
   epoch++;
   ui.mode = m;
   ui.focus = null;
@@ -534,7 +538,7 @@ $('build').textContent = `Build ${BUILD}`;
 $('mcp-cmd').textContent = MCP_COMMAND;
 $('skill-path').textContent = SKILL_PATH;
 $('skill-text').value = SKILL;
-if (EMBED) {
+if (EMBED === 'demo') {
   for (const b of document.querySelectorAll('[data-mode]')) b.closest('.seg').hidden = true;
   $('refresh').hidden = true;
 }

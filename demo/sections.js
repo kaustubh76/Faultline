@@ -1,33 +1,126 @@
 /**
- * The demo site's extra sections around the real space page: a simulated Jira work item with
- * the Faultline issue panel, and a simulated Broker chat. Both read the page's sample state from
- * the "faultline:sample" event, and the panel's bridge button is handled by the page itself.
- * Imported before the page, so the listener is in place for its first render.
+ * The public site's sections around the real space page, all live:
+ *  - a real work item from the demo Jira site (fields, its real comments) with the Faultline panel;
+ *  - the Faultline Broker: Gemini, answering only through Faultline's read tools (web/gemini.js);
+ *  - the space picker.
+ * The page tells us what it shows through events: faultline:live (which space, which site),
+ * faultline:view (the live view), faultline:bridge (it opened one) and faultline:ask ("Ask the Broker").
+ * Imported before the page, so the listeners are in place for its first render.
  */
-import * as pg from '../src/ui/playground.js';
-import { renderThread } from '../src/ui/detail.js';
-import { esc, riskClass, STATE, BRIDGE, VERB, keyOf, pct, HIGH_RISK, OPEN_RISK } from '../src/ui/format.js';
+import { liveApi, currentSpace } from './live-bridge.js';
+import { esc, riskClass, STATE, BRIDGE, VERB, keyOf, ago } from '../src/ui/format.js';
 
-const ISSUE = 'PAY-142';
 const $ = (id) => document.getElementById(id);
-let latest = null;
+let view = null;      // the page's latest live view
+let selected = null;  // the work item shown in the panel
+let itemSeq = 0;
+let wroteAt = 0;      // after a bridge, read past the CDN for a while: it may still hold the old answer
+const FRESH_MS = 120000;
+const recentWrite = () => Date.now() - wroteAt < FRESH_MS;
 
-document.addEventListener('faultline:sample', (e) => {
-  latest = e.detail;
-  renderIssue();
+// ---------- space picker ----------
+
+document.addEventListener('faultline:live', (e) => {
+  const live = e.detail ?? {};
+  const pick = $('space-pick');
+  if (live.notConnected) {
+    $('live-note').hidden = false;
+    return;
+  }
+  if (!pick || !live.spaces) return;
+  pick.innerHTML = live.spaces.map((s) => `<option value="${esc(s)}"${s === live.space ? ' selected' : ''}>${esc(s)}</option>`).join('');
+  pick.disabled = live.spaces.length < 2;
+});
+$('space-pick')?.addEventListener('change', (e) => {
+  const q = new URLSearchParams(location.search);
+  q.set('space', e.target.value);
+  location.search = q.toString();
 });
 
-// ---------- the simulated work item ----------
+// ---------- the live work item ----------
 
-function fields(sample) {
-  const people = new Map(sample.snap.people.map((p) => [p.id, p.name]));
-  const teams = new Map(sample.snap.teams.map((t) => [t.id, t.name]));
-  const item = new Map(sample.snap.workItems.map((w) => [w.key, w]));
-  const me = item.get(ISSUE);
-  const blockers = sample.snap.links.filter((l) => l.to === ISSUE).map((l) => item.get(l.from)).filter(Boolean);
-  return `<dl class="kv"><dt>Assignee</dt><dd>${esc(people.get(me.assignee))}</dd><dt>Status</dt><dd>${esc(me.status)}</dd><dt>Due</dt><dd>${esc(me.dueDate)}</dd>${
-    blockers.map((w) => `<dt>Is blocked by</dt><dd><b>${esc(w.key)}</b> ${esc(w.summary)} <span class="mute">(${esc(teams.get(w.team))}, ${esc(people.get(w.assignee))})</span></dd>`).join('')}</dl>`;
+document.addEventListener('faultline:view', (e) => {
+  view = e.detail.view;
+  const keys = [...new Set([...view.faultLines.flatMap((f) => [f.to, f.from]), ...(view.covered ?? []).flatMap((c) => [c.to, c.from])])]
+    .filter((k) => k.startsWith(`${currentSpace()}-`));
+  const fallback = [...new Set([...view.faultLines.flatMap((f) => [f.to, f.from]), ...(view.covered ?? []).flatMap((c) => [c.to, c.from])])];
+  const options = keys.length ? keys : fallback;
+  $('item-pick').innerHTML = options.map((k) => `<option value="${esc(k)}">${esc(k)}</option>`).join('');
+  $('item-pick').disabled = options.length < 2;
+  if (!options.length) {
+    selected = null;
+    $('issue-title').textContent = 'No linked work items in this space yet';
+    $('issue-fields').innerHTML = '';
+    $('activity').innerHTML = '';
+    $('issue-panel').innerHTML = '<p class="small mute">Link two work items with "blocks" in Jira, and this panel shows how their owners coordinate.</p>';
+    return;
+  }
+  if (!selected || !options.includes(selected)) selected = options[0];
+  $('item-pick').value = selected;
+  loadItem(selected, { fresh: recentWrite(), quiet: true });
+  starters();
+});
+
+$('item-pick')?.addEventListener('change', (e) => { selected = e.target.value; loadItem(selected, { fresh: recentWrite() }); });
+
+document.addEventListener('faultline:bridge', (e) => {
+  wroteAt = Date.now();
+  if (selected && (e.detail.from === selected || e.detail.to === selected)) loadItem(selected, { fresh: true, quiet: true });
+});
+
+/** quiet: keep what is on screen while reading (a re-read of the same item, not a new one). */
+async function loadItem(key, { fresh = false, quiet = false } = {}) {
+  const mine = ++itemSeq;
+  $('issue-panel').setAttribute('aria-busy', 'true');
+  if (!quiet || $('issue-title').dataset.key !== key) {
+    $('issue-title').textContent = 'Reading the work item from Jira…';
+    $('issue-fields').innerHTML = '<div class="skel"></div>';
+    $('activity').innerHTML = '';
+    $('issue-panel').innerHTML = '<div class="skel"></div><div class="skel"></div>';
+  }
+  const item = await liveApi.item(key, { fresh });
+  if (mine !== itemSeq) return;
+  $('issue-panel').setAttribute('aria-busy', 'false');
+  if (item.error) {
+    $('issue-title').textContent = key;
+    $('issue-fields').innerHTML = '';
+    $('issue-panel').innerHTML = `<div class="empty err" role="alert"><b>Couldn't read ${esc(key)}.</b><p>${esc(item.error)}</p><button class="btn" data-item-retry>Try again</button></div>`;
+    return;
+  }
+  renderItem(item);
 }
+
+const side = (list) => list.map((w) => `<b>${esc(w.key)}</b>${w.summary ? ` ${esc(w.summary)}` : ''}`).join('<br>');
+
+function renderItem(item) {
+  $('issue-crumb').innerHTML = `${esc(item.space)} / ${esc(item.key)} <span class="tag live">Live from Jira</span> <a href="${esc(item.url)}" target="_blank" rel="noopener">Open in Jira</a>`;
+  $('issue-title').textContent = item.summary;
+  $('issue-title').dataset.key = item.key;
+  const rows = [
+    ['Assignee', esc(item.assignee)],
+    ['Status', esc(item.status ?? '–')],
+    ['Due', esc(item.due ?? '–')],
+    ['Priority', esc(item.priority ?? '–')],
+    ...(item.blockedBy.length ? [['Is blocked by', side(item.blockedBy)]] : []),
+    ...(item.blocks.length ? [['Blocks', side(item.blocks)]] : []),
+  ];
+  $('issue-fields').innerHTML = `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  $('activity').innerHTML = item.comments.length
+    ? `<div class="thread" aria-label="Comments">${item.comments.map((c) => `
+      <div class="cmt${c.faultline ? ' app' : ''}">
+        <span class="av" aria-hidden="true">${esc(c.faultline ? 'FL' : initials(c.author))}</span>
+        <div><div class="small"><b>${esc(c.author)}</b>${c.faultline ? ' <span class="muted">through Faultline</span>' : ''} <span class="muted">${esc(ago(c.at))}</span></div><p class="ctext">${esc(c.text)}</p></div>
+      </div>`).join('')}</div>`
+    : '<p class="small mute">No comments yet.</p>';
+  const bridgeOf = (f) => (item.bridges ?? []).find((b) => b.from === f.from && b.to === f.to) ?? null;
+  const faults = item.faultLines;
+  const covered = item.covered ?? [];
+  $('issue-panel').innerHTML = `<p class="phead">${faults.length ? `${faults.length} fault line${faults.length > 1 ? 's' : ''}` : covered.length ? 'Every dependency is covered' : 'No dependencies'}</p>`
+    + [...faults.map((f) => card(f, bridgeOf(f), false)), ...covered.map((c) => card(c, bridgeOf(c), true))].join('')
+    + ((item.notes ?? []).length ? `<p class="small mute">${item.notes.map(esc).join(' ')}</p>` : '');
+}
+
+const initials = (name) => String(name ?? '?').split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase();
 
 function card(f, bridge, covered) {
   const head = covered
@@ -38,61 +131,105 @@ function card(f, bridge, covered) {
     ? (bridge?.status === 'connected' ? `The bridge worked: ${esc(f.owners[0])} and ${esc(f.owners[1])} are talking now.` : `${esc(f.owners[0])} and ${esc(f.owners[1])} are in recent contact. Nothing to do.`)
     : esc(f.explanation);
   const action = covered ? '' : bridge
-    ? `<p class="small"><span class="lz n">${esc(BRIDGE[bridge.status] ?? bridge.status)}</span> Faultline checks back in two days.</p>`
-    : `<button class="btn" data-bridge="${esc(keyOf(f))}">${esc(label)}</button>`;
+    ? `<p class="small"><span class="lz n">${esc(BRIDGE[bridge.status] ?? bridge.status)}</span> Opened ${esc(ago(bridge.openedAt))}. Faultline checks back in two days.</p>`
+    : `<button class="btn" data-panel-bridge="${esc(keyOf(f))}">${esc(label)}</button>`;
   return `<div class="pcard"><div class="lzs">${head}</div><p><b>${esc(f.from)}</b> ${esc(VERB[f.linkType] ?? 'blocks')} <b>${esc(f.to)}</b></p><p class="small mute">${esc(f.fromTeam)} → ${esc(f.toTeam)}</p><p>${body}</p>${action}</div>`;
 }
 
-function renderIssue() {
-  if (!latest || !$('issue-panel')) return;
-  const { sample, view } = latest;
-  const touches = (f) => f.from === ISSUE || f.to === ISSUE;
-  const bridgeOf = (f) => (view.bridges ?? []).find((b) => b.from === f.from && b.to === f.to) ?? null;
-  const faults = view.faultLines.filter(touches);
-  const covered = (view.covered ?? []).filter(touches);
-  $('issue-fields').innerHTML = fields(sample);
-  $('issue-panel').innerHTML = `<p class="phead">${faults.length ? `${faults.length} fault line${faults.length > 1 ? 's' : ''}` : 'Every dependency is covered'}</p>`
-    + [...faults.map((f) => card(f, bridgeOf(f), false)), ...covered.map((c) => card(c, bridgeOf(c), true))].join('');
-  const thread = Object.entries(sample.threads).filter(([k]) => k.split('>')[1] === ISSUE).flatMap(([, t]) => t);
-  $('activity').innerHTML = thread.length ? renderThread(thread) : '<p class="small mute">No comments yet.</p>';
+$('issue')?.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-item-retry]')) { if (selected) loadItem(selected); return; }
+  const b = e.target.closest('[data-panel-bridge]');
+  if (!b || b.disabled) return;
+  const [from, to] = b.dataset.panelBridge.split('>');
+  b.disabled = true;
+  b.textContent = 'Opening the bridge…';
+  const res = await liveApi.bridge(from, to);
+  if (res.error || res.ok === false) {
+    b.disabled = false;
+    b.textContent = 'Open a bridge';
+    toast(`Couldn't open the bridge: ${res.error ?? res.message}`);
+    return;
+  }
+  wroteAt = Date.now();
+  toast(res.already ? 'Bridge already open' : `Bridge opened: commented on ${from} and ${to}`);
+  await loadItem(selected, { fresh: true, quiet: true });
+  // The page above shows the bridge after a fresh read.
+  if (!$('refresh')?.hidden) $('refresh').click();
+});
+
+function toast(text) {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.setAttribute('role', 'status');
+  el.textContent = text;
+  document.body.append(el);
+  setTimeout(() => el.remove(), 3600);
 }
 
-// ---------- the simulated Broker chat ----------
+// ---------- the Broker: Gemini + Faultline's tools ----------
 
-const STARTERS = ['Where are our fault lines?', `Who do I need to talk to before I start ${ISSUE}?`, 'Who owns the agent work on MOB-31?'];
+const history = [];
+let asking = false;
 
-function answer(i) {
-  const { sample, view } = latest;
-  if (i === 0) {
-    const top = view.faultLines.filter((f) => f.risk >= OPEN_RISK).slice(0, 3);
-    if (!top.length) return `Congruence is ${pct(view.congruence)}. No fault lines need attention right now.`;
-    return `Congruence is ${pct(view.congruence)}. ${top.length} fault line${top.length > 1 ? 's need' : ' needs'} attention:<br>`
-      + top.map((f) => `• <b>${esc(f.from)} → ${esc(f.to)}</b> (risk ${f.risk}): ${esc(f.explanation)}`).join('<br>')
-      + (top[0].risk >= HIGH_RISK ? '<br>Want me to open a bridge on the first one?' : '');
-  }
-  if (i === 1) {
-    const v = pg.agentView(sample, ISSUE);
-    const who = (o) => (o.ownerIsAgent && o.accountable ? o.accountable : o.owner);
-    const urgent = v.consult.filter((o) => o.risk >= HIGH_RISK);
-    const next = urgent.length
-      ? `Before you start, talk to ${urgent.map((o) => `<b>${esc(who(o))}</b>`).join(' and ')}: you have little or no recent contact.`
-      : `Everything ${ISSUE} depends on is covered by recent conversation, so you can go ahead.`;
-    return v.consult.map((o) => `• <b>${esc(who(o))}</b> for ${esc(o.workItem)}: ${esc(STATE[o.coordination] ?? o.coordination)}, risk ${o.risk}${o.bridge ? `, bridge: ${esc(o.bridge)}` : ''}`).join('<br>') + `<br>${next}`;
-  }
-  const f = [...view.faultLines, ...(view.covered ?? [])].find((x) => x.to === 'MOB-31');
-  const agent = sample.snap.people.find((p) => p.id === sample.snap.workItems.find((w) => w.key === 'MOB-31').assignee);
-  return `MOB-31 is assigned to the ${esc(agent.name)}, and it depends on ${esc(f.from)} (${esc(f.owners[0])}, ${esc(f.fromTeam)}). Agents don't have hallway conversations, so a human must own this one. The accountable human is <b>${esc(f.steward ?? 'not known yet')}</b>, who has the most contact with ${esc(f.owners[0])}.`;
+function starters() {
+  const space = currentSpace() ?? 'this space';
+  const top = view?.faultLines?.[0];
+  const list = [
+    `Where are the fault lines in ${space}?`,
+    top ? `Who should I talk to before I start ${top.to}?` : 'Who should I talk to before I start work here?',
+    top ? `Why is ${top.from} blocking ${top.to} risky, and who can bridge it?` : 'Which dependency is most at risk?',
+  ];
+  $('starters').innerHTML = list.map((s) => `<button class="btn ghost" data-starter>${esc(s)}</button>`).join('');
 }
 
-function ask(i) {
-  if (!latest) return;
+/** Plain text from Gemini, shown safely: escaped, then **bold** and "- " lines only. */
+export function formatReply(text) {
+  return esc(text)
+    .replace(/\*\*([^*\n]{1,120})\*\*/g, '<b>$1</b>')
+    .split('\n')
+    .map((l) => l.replace(/^\s*[-*•]\s+/, '• '))
+    .join('<br>');
+}
+
+const TOOL = { find_fault_lines: 'find-fault-lines', check_coordination: 'check-coordination', who_to_talk_to: 'who-to-talk-to' };
+
+async function send(text) {
+  const q = String(text ?? '').trim();
+  if (!q || asking) return;
+  asking = true;
+  $('ask-btn').disabled = true;
   const chat = $('chat');
-  chat.insertAdjacentHTML('beforeend', `<div class="bubble u">${esc(STARTERS[i])}</div><div class="bubble b">${answer(i)}</div>`);
+  history.push({ role: 'user', text: q.slice(0, 500) });
+  chat.insertAdjacentHTML('beforeend', `<div class="bubble u">${esc(q)}</div><div class="bubble b pending" id="pending">Reading Faultline's tools…</div>`);
   chat.scrollTop = chat.scrollHeight;
+  const res = await liveApi.chat(history, currentSpace());
+  $('pending')?.remove();
+  if (res.error) {
+    history.pop(); // not answered: the question can be asked again
+    chat.insertAdjacentHTML('beforeend', `<div class="bubble b err" role="alert">${esc(res.error)}</div>`);
+  } else {
+    history.push({ role: 'model', text: res.reply });
+    const used = (res.used ?? []).map((u) => `${TOOL[u.name] ?? u.name}${u.target ? ` (${u.target})` : ''}`);
+    chat.insertAdjacentHTML('beforeend', `<div class="bubble b">${formatReply(res.reply)}${used.length ? `<div class="used">Answered with Faultline: ${esc(used.join(', '))}</div>` : ''}</div>`);
+  }
+  chat.scrollTop = chat.scrollHeight;
+  asking = false;
+  $('ask-btn').disabled = false;
 }
 
-$('starters').innerHTML = STARTERS.map((s, i) => `<button class="btn ghost" data-starter="${i}">${esc(s)}</button>`).join('');
-$('starters').addEventListener('click', (e) => {
+starters();
+$('starters')?.addEventListener('click', (e) => {
   const b = e.target.closest('[data-starter]');
-  if (b) ask(Number(b.dataset.starter));
+  if (b) send(b.textContent);
+});
+$('ask')?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = $('q');
+  const text = input.value;
+  input.value = '';
+  send(text);
+});
+document.addEventListener('faultline:ask', (e) => {
+  $('broker')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  send(e.detail?.prompt);
 });
