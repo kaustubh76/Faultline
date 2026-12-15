@@ -22,6 +22,7 @@
       <div class="row">
         <div class="seg" role="group" aria-label="Data">
           <button data-mode="real" aria-pressed="true">This space</button>
+          <button data-mode="mine" aria-pressed="false">My work</button>
           <button data-mode="sample" aria-pressed="false">Sample org</button>
         </div>
         <button id="refresh" class="btn subtle">Refresh</button>
@@ -51,8 +52,10 @@
         <span id="focus-chip"></span>
         <label class="tog"><input type="checkbox" id="high-only"> High risk only</label>
         <label class="tog"><input type="checkbox" id="show-covered"> Show covered and low-risk</label>
+        <button class="btn subtle" id="copy-summary" type="button">Copy summary</button>
       </div>
     </div>
+    <textarea id="summary-text" class="skilltext" readonly hidden aria-label="Summary of these fault lines, to copy"></textarea>
     <p class="muted">Risk blends how hard the dependency blocks, how soon it is due, priority, and how little the owners have talked in 90 days. An early-warning signal, not a forecast. Open <b>Details</b> on any row to see why.</p>
     <div id="faults"></div>
   </section>

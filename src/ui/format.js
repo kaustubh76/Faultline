@@ -51,6 +51,34 @@ export function adfToHtml(doc) {
   return (doc?.content ?? []).map((p) => `<p>${(p.content ?? []).map(inline).join('')}</p>`).join('');
 }
 
+/**
+ * F6: the fault lines on screen as plain text, for a standup, a retro or a chat thread. It names
+ * only what the page already shows (owners, bridge person), never comment counts.
+ * @param view    a summarise() view
+ * @param faults  the fault lines to list (what the page shows, filters applied)
+ */
+export function summaryText(view, faults, { title = 'Faultline', date = new Date() } = {}) {
+  const open = faults.filter((f) => f.risk >= OPEN_RISK).length;
+  const head = [
+    `${title}, ${date.toISOString().slice(0, 10)}`,
+    `Congruence ${pct(view.congruence)}. ${plural(open, 'open fault line')} in ${plural(view.requirements ?? 0, 'dependency', 'dependencies')}.`,
+  ];
+  if (!faults.length) return [...head, '', 'No fault lines to talk about.'].join('\n');
+  const bridgeOf = (f) => (view.bridges ?? []).find((b) => b.from === f.from && b.to === f.to);
+  const SHORT = { open: 'bridge open', nudged: 'bridge open, nudged once', connected: 'connected', stale: 'bridge went quiet', 'looped-in': 'looped in' };
+  const lines = faults.map((f, i) => {
+    const facts = [`${f.owners?.[0] ?? 'Unassigned'} and ${f.owners?.[1] ?? 'Unassigned'}`, deadlineText(f), f.started ? 'Work started' : null].filter(Boolean);
+    const b = bridgeOf(f);
+    const next = f.steward ? `Accountable human: ${f.steward}` : f.bridge ? `Bridge: ${f.bridge}` : 'No bridge person known yet';
+    return [
+      `${i + 1}. ${f.from} ${VERB[f.linkType] ?? 'blocks'} ${f.to}: risk ${f.risk}, ${(STATE[f.state] ?? f.state).toLowerCase()}`,
+      `   ${facts.join('. ')}.`,
+      `   ${next}${b ? ` (${SHORT[b.status] ?? b.status})` : ''}.`,
+    ].join('\n');
+  });
+  return [...head, '', ...lines].join('\n');
+}
+
 /** Does a fault line (or covered dependency) belong to the current map focus? */
 export function inFocus(f, focus) {
   if (!focus) return true;

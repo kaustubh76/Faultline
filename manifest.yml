@@ -21,6 +21,7 @@ modules:
       prompt: resource:assets;agent-prompt.md
       conversationStarters:
         - Where are our fault lines this sprint?
+        - Which of my dependencies need a conversation?
         - Who do I need to talk to before I start this work item?
         - Open a bridge on my riskiest dependency
       actions:
@@ -34,16 +35,22 @@ modules:
       function: fn-find-fault-lines
       actionVerb: GET
       description: |
-        Lists dependencies in a Jira space whose owners have little recent contact in Jira
-        (comment threads and @mentions, 90 days): congruence score, and each open fault line
-        with a 0-100 risk, an explanation and a bridge person.
+        Lists dependencies whose owners have little recent contact in Jira (comment threads and
+        @mentions, 90 days), in a space or in the asker's own work: congruence, and each open
+        fault line with a 0-100 risk, deadline, explanation and bridge person.
       inputs:
         projectKey:
           title: Jira space key
           type: string
           required: false
-          description: Key of the Jira space to analyse, for example PAY. Leave empty for
-            the current context.
+          description: Key of the Jira space to analyse, for example PAY. Leave empty for the
+            current space; with no space at all, answers for the asker's own work items.
+        scope:
+          title: Scope
+          type: string
+          required: false
+          description: Use "mine" for the dependencies of the open work items assigned to the
+            person asking, in every space they can see. Leave empty to analyse a space.
         dataset:
           title: Dataset
           type: string

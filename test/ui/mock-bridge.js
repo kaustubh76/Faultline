@@ -40,6 +40,13 @@ export const invoke = async (name, payload) => {
     if (mode === 'boom') return { ...realView(demoSnapshot()), teamMatrix: null };
     return realView(demoSnapshot());
   }
+  if (name === 'myFaults') {
+    // "My work" as Arjun: his PAY-142 and what it depends on, across spaces.
+    if (mode === 'mine-empty') return { congruence: 1, requirements: 0, faultLines: [], covered: [], teamMatrix: [], notes: [], computedAt: new Date().toISOString(), bridges: [], scope: 'mine' };
+    const snap = demoSnapshot();
+    const mine = snap.links.filter((l) => l.from === 'PAY-142' || l.to === 'PAY-142');
+    return { ...realView({ ...snap, links: mine }), scope: 'mine', stats: { seed: 1, linked: mine.length, egoIssues: 6, threads: 9, people: 4 } };
+  }
   if (name === 'openBridge') return { ok: true, bridge: { ...payload, status: 'open' } };
   return { ok: true };
 };

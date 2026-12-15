@@ -5,7 +5,7 @@
  * `dataset: "sample"` answers from the Northwind Pay sample org instead, labelled as such.
  */
 import { BUDGETS } from '../data/collect.js';
-import { spaceView, itemSnapshot, openBridgeView, checkKey, checkProject } from '../service.js';
+import { spaceView, myView, itemSnapshot, openBridgeView, checkKey, checkProject } from '../service.js';
 import { faultLinesAnswer, coordinationAnswer, consultAnswer } from './answers.js';
 import { isSample, sampleFaultLines, sampleCoordination, sampleConsult } from './sample.js';
 import { payloadShape } from '../probe-backend.js';
@@ -28,10 +28,17 @@ const action = (name, fn) => async (payload = {}) => {
   return result;
 };
 
+/** scope "mine" (or no space at all): the asker's own open work items, across every space they can see. */
+export const isMine = (p) => /^(mine|my|me|my work|own)$/i.test(String(p?.scope ?? '').trim());
+
 export const findFaultLines = action('find-fault-lines', async (p, ctx) => {
   if (isSample(p)) return sampleFaultLines();
-  const space = checkProject(upper(p.projectKey ?? ctx.jira?.projectKey));
-  const view = await spaceView({ projectKey: space, cloudId: ctx.cloudId, accountId: ctx.accountId ?? null }, { budget: BUDGETS.action });
+  const space = upper(p.projectKey) || (isMine(p) ? '' : upper(ctx.jira?.projectKey));
+  if (isMine(p) || !space) {
+    const view = await myView({ cloudId: ctx.cloudId, accountId: ctx.accountId ?? null }, { budget: BUDGETS.action });
+    return faultLinesAnswer(view, { mine: true });
+  }
+  const view = await spaceView({ projectKey: checkProject(space), cloudId: ctx.cloudId, accountId: ctx.accountId ?? null }, { budget: BUDGETS.action });
   return faultLinesAnswer(view, { space });
 });
 

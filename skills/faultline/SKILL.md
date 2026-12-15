@@ -7,7 +7,8 @@ description: Before changing code or starting work on a Jira work item, check it
 
 Faultline is a Forge app for Jira. It compares two maps of an organisation: which work items
 depend on each other, and which people actually communicate in Jira (shared comment threads and
-@mentions in the last 90 days, with Atlassian Teams to tell teams apart). A dependency whose
+@mentions in the last 90 days, with Atlassian Teams or the Jira Team field to tell teams apart).
+Deadlines come from due dates, sprint ends and release dates. A dependency whose
 owners are not talking is a **fault line**: the most likely place for a late surprise. Everything
 is computed as you, so it only uses what you can see.
 
@@ -32,7 +33,7 @@ below are the tool keys.
 | --- | --- | --- |
 | `who-to-talk-to` | `issueKey` | Before writing code for a work item: who owns each dependency, whether you are in contact, risk, a bridge person, and a one-line `verdict` |
 | `check-coordination` | `issueKey` | One work item's dependencies, with an explanation for each |
-| `find-fault-lines` | `projectKey` (optional) | A space-wide view: congruence score and the open fault lines (risk 30+) |
+| `find-fault-lines` | `projectKey` (optional), `scope` (optional) | A space-wide view: congruence score and the open fault lines (risk 30+). `scope: "mine"` (or no space at all) covers the developer's own open work items, across spaces |
 
 Every read tool also takes `dataset: "sample"` to answer from Northwind Pay, a fictional sample
 org that ships with Faultline (try `PAY-142`). Answers from it say so; never present them as real.
@@ -49,6 +50,8 @@ org that ships with Faultline (try `PAY-142`). Answers from it say so; never pre
      conversation, and name the `accountable` human. If it says "not known yet", say so and
      suggest asking the agent's team.
    - `"via-broker"`: they only connect through someone else. Mention the bridge.
+   - `deadline` says when the dependency bites and why ("Sprint 12 ends 2026-12-18 (APP-1)");
+     `workStarted: true` means the blocked work has already begun. Both make it more urgent.
 3. Ask whether to continue, then proceed. Never block on a low-risk item.
 4. If the change touches an interface the other work item depends on (an API, a schema, a token
    format), add that to the note: it is the thing to confirm with the other owner.

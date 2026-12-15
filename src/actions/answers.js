@@ -9,12 +9,15 @@ const pct = (x) => `${Math.round(x * 100 + 1e-9)}%`; // 0.575 * 100 is 57.4999â€
 const verb = (type) => (type === 'relates' ? 'relates to' : 'blocks');
 export const SAMPLE_NOTE = 'Sample data: Northwind Pay, a fictional org that ships with Faultline. Not your Jira.';
 
+export const MINE_SCOPE = 'Your open work items and what they depend on, in every space you can see.';
+
 /** find-fault-lines, from a summarise() view. Lists open fault lines only (risk 30+). */
-export function faultLinesAnswer(view, { space = null, sample = false } = {}) {
+export function faultLinesAnswer(view, { space = null, sample = false, mine = false } = {}) {
   const open = view.faultLines.filter((f) => f.risk >= OPEN_RISK);
   return {
     ...(sample ? { dataset: 'sample', note: SAMPLE_NOTE } : {}),
-    space,
+    space: mine ? null : space,
+    ...(mine ? { scope: MINE_SCOPE } : {}),
     congruence: pct(view.congruence),
     ...(view.trend ? { trend: view.trend.filter((p) => p.congruence != null).map((p) => ({ week: p.at, congruence: pct(p.congruence) })) } : {}),
     dependencies: view.requirements,

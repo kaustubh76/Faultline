@@ -105,6 +105,13 @@ try {
     ok(await count('#faults .detail .fx') === 5, 'five risk factors');
     ok(await b.evaluate('document.querySelector(\'[data-toggle="IDN-77>PAY-142"]\').getAttribute("aria-expanded") === "true"'), 'aria-expanded');
   });
+  await step('the deadline says where it comes from, and started work is tagged', async () => {
+    const fx = await text('.fl[data-key="IDN-77>PAY-142"] .detail .fxs');
+    ok(fx.includes('Release Identity 3.2 on 2026-12-16 (IDN-77)'), fx.slice(0, 160));
+    ok((await text('.fl[data-key="IDN-77>PAY-142"] .meta')).includes('release Identity 3.2 on 2026-12-16'), 'the meta line too');
+    ok(await count('.fl[data-key="IDN-77>PAY-142"] .chip.started') === 1, 'Work started');
+    ok((await text('.fl[data-key="IDN-77>PAY-142"]')).includes('Work on PAY-142 has started while IDN-77 is still open'), 'and the explanation says so');
+  });
   await step('Open a bridge calls the app and shows "Bridge open"', async () => {
     await b.click('[data-bridge="IDN-77>PAY-142"]');
     await b.waitFor('document.querySelector(\'.fl[data-key="IDN-77>PAY-142"] .chip.open\')');
@@ -140,6 +147,32 @@ try {
     await noOverflow(400);
     await shot('real-400.png');
     await b.resize(1280);
+  });
+
+  await step('Copy summary: the list as plain text, ready for a standup', async () => {
+    await b.click('#copy-summary');
+    await b.waitFor('window.__calls.some((c) => c[0] === "flag" && /Summary copied|Text selected/.test(c[1]))');
+    const s = await b.evaluate('document.getElementById("summary-text").value');
+    ok(s.startsWith('Faultline: this space, '), s.slice(0, 60));
+    ok(s.includes('IDN-77 blocks PAY-142: risk 93, not talking') && s.includes('Bridge: Priya Nair'), s);
+    ok(s.includes('Release Identity 3.2 on 2026-12-16 (IDN-77). Work started.'), 'deadline and started work');
+    ok(!/<|comment thread/.test(s), 'plain text, no counts');
+  });
+  await step('My work: your own work items and their dependencies, with Refresh', async () => {
+    await b.click('[data-mode="mine"]');
+    await b.waitFor('window.__calls.some((c) => c[0] === "myFaults") && document.querySelector("#faults .fl") && document.getElementById("status").textContent.includes("Your open work items")');
+    ok(await b.evaluate('document.querySelector(\'[data-mode="mine"]\').getAttribute("aria-pressed") === "true"'), 'pressed');
+    ok((await text('#headline')).includes('IDN-77 blocks PAY-142 across Identity and Payments'), await text('#headline'));
+    ok(await every('#faults .fl', 'el => el.dataset.key.includes("PAY-142")'), 'only dependencies of your work item');
+    ok(await b.evaluate('getComputedStyle(document.getElementById("refresh")).display !== "none"'), 'Refresh on screen');
+    await b.click('#refresh');
+    await b.waitFor('window.__calls.some((c) => c[0] === "myFaults" && c[1]?.force === true)');
+    await b.waitFor('document.querySelector("#faults .fl")');
+    await b.click('#copy-summary');
+    await b.waitFor('document.getElementById("summary-text").value.startsWith("Faultline: my work, ")');
+    await b.click('[data-mode="real"]');
+    await b.waitFor('document.querySelector("#faults .fl") && !document.getElementById("status").textContent.includes("Your open work items")');
+    ok(await b.evaluate('document.getElementById("summary-text").hidden'), 'switching mode puts the summary away');
   });
 
   // ---------------- Sample org and the playground ----------------
@@ -215,6 +248,14 @@ try {
     ok((await text('#faults')).includes('Nothing to coordinate yet'), 'empty message');
     await b.click('#try-sample');
     await b.waitFor('!document.getElementById("sample-banner").hidden');
+  });
+
+  await goto(`${SITE}#mine-empty`);
+  await step('My work with nothing to coordinate says so', async () => {
+    await b.waitFor('document.querySelector("#faults .fl")');
+    await b.click('[data-mode="mine"]');
+    await b.waitFor('(document.getElementById("faults").textContent || "").includes("Nothing to coordinate on your work")');
+    ok((await text('#headline')).includes('None of your open work items has a dependency'), await text('#headline'));
   });
 
   // ---------------- Slow loads, failures and odd data ----------------
@@ -390,6 +431,7 @@ try {
         ok(!(await b.evaluate('document.getElementById("sample-banner").hidden')), 'the sample banner says so');
         await b.click('[data-mode="real"]');
         await b.waitFor('document.getElementById("status").textContent.includes("from the demo Jira site")', 15000);
+        ok(await b.evaluate('getComputedStyle(document.querySelector(\'[data-mode="mine"]\')).display === "none"'), 'no "My work" on the public site: "you" would be its shared account');
       });
       await step('site: no PR, meeting or shared-page claims; noindex; a build stamp', async () => {
         const body = await b.evaluate('document.body.innerText');

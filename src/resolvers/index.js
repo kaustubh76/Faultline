@@ -1,7 +1,7 @@
 import ResolverModule from '@forge/resolver';
 // @forge/resolver is CommonJS; in this ES-module app its default import can be the exports object.
 const Resolver = ResolverModule.default ?? ResolverModule;
-import { issueView, spaceView, openBridgeView } from '../service.js';
+import { issueView, spaceView, myView, openBridgeView } from '../service.js';
 import { probeResolver } from '../probe-backend.js';
 import { safe, clientError } from './safe.js';
 
@@ -13,6 +13,10 @@ resolver.define('issueFaults', safe('issueFaults', ({ context }) =>
 // Computed as the viewer and kept for them only (see service.js). Refresh passes force.
 resolver.define('projectFaults', safe('projectFaults', ({ payload, context }) =>
   spaceView({ projectKey: context.extension.project.key, cloudId: context.cloudId, accountId: context.accountId, force: !!payload?.force })));
+
+// "My work": the viewer's own open work items and their dependencies, across every space they can see.
+resolver.define('myFaults', safe('myFaults', ({ payload, context }) =>
+  myView({ cloudId: context.cloudId, accountId: context.accountId, force: !!payload?.force })));
 
 resolver.define('openBridge', safe('openBridge', ({ payload, context }) =>
   openBridgeView({ from: String(payload.from), to: String(payload.to), cloudId: context.cloudId })));

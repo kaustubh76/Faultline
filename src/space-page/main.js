@@ -11,7 +11,7 @@ import { invoke, view, router, rovo, showFlag } from '@forge/bridge';
 import { maybeProbe } from './probe.js';
 import { renderMap, renderSpark, cellKey, cellInFocus } from '../ui/map.js';
 import { renderRow, renderHealedRow, renderCoveredRow } from '../ui/detail.js';
-import { esc, pct, ago, keyOf, inFocus, OPEN_RISK, HIGH_RISK } from '../ui/format.js';
+import { esc, pct, ago, keyOf, inFocus, summaryText, OPEN_RISK, HIGH_RISK } from '../ui/format.js';
 import * as pg from '../ui/playground.js';
 import { withTimeout } from '../data/timeout.js';
 import { MCP_COMMAND, SKILL_PATH } from '../ui/agents.js';
@@ -24,6 +24,8 @@ const BUILD = typeof __FAULTLINE_BUILD__ === 'string' ? __FAULTLINE_BUILD__ : 'l
 const LOAD_MS = 30000; // Forge stops a resolver at 25 s; this is the page's own safety net
 
 const $ = (id) => document.getElementById(id);
+/** What the live modes read: one space, or your own work items across spaces ("My work"). */
+const scope = () => (ui.mode === 'mine' ? 'your work' : 'this space');
 const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -81,7 +83,9 @@ async function load(force = false) {
     if (mode === 'sample') next = pg.sampleView(sample);
     else {
       loading();
-      next = await withTimeout(invoke('projectFaults', { force }), LOAD_MS, 'Reading this space');
+      next = mode === 'mine'
+        ? await withTimeout(invoke('myFaults', { force }), LOAD_MS, 'Reading your work')
+        : await withTimeout(invoke('projectFaults', { force }), LOAD_MS, 'Reading this space');
       if (!next || next.error) {
         throw Object.assign(new Error(next?.error ?? 'No answer from Faultline.'), { status: next?.status, timeout: !!next?.timeout, logged: !!next?.error });
       }
@@ -108,8 +112,8 @@ async function load(force = false) {
 // ---------- failures ----------
 
 function failText(e) {
-  if (e?.timeout) return 'Faultline took too long to read this space. Big spaces sometimes do on the first visit; trying again usually works.';
-  if (e?.status === 401 || e?.status === 403) return "Jira didn't let Faultline read some of this space's work items with your permissions.";
+  if (e?.timeout) return `Faultline took too long to read ${scope()}. Big spaces sometimes do on the first visit; trying again usually works.`;
+  if (e?.status === 401 || e?.status === 403) return `Jira didn't let Faultline read some of the work items in ${scope()} with your permissions.`;
   if (e?.status === 429) return 'Jira asked Faultline to slow down. Wait a minute, then try again.';
   return e?.message || 'Something went wrong.';
 }
@@ -122,7 +126,7 @@ function showError(e) {
   setCong(null);
   $('spark').setAttribute('hidden', '');
   for (const id of ['nfault', 'ndeps']) $(id).textContent = '–';
-  $('headline').textContent = ui.mode === 'sample' ? "The sample org couldn't be drawn." : "Faultline couldn't read this space.";
+  $('headline').textContent = ui.mode === 'sample' ? "The sample org couldn't be drawn." : `Faultline couldn't read ${scope()}.`;
   $('status').textContent = '';
   $('map').innerHTML = '';
   $('pairs').innerHTML = '';
@@ -147,11 +151,12 @@ function report(e, where) {
 // ---------- rendering ----------
 
 function headline(d) {
-  if (!d.requirements) return 'No open dependencies in this space yet.';
+  const mine = d.scope === 'mine';
+  if (!d.requirements) return mine ? 'None of your open work items has a dependency right now.' : 'No open dependencies in this space yet.';
   const gap = d.faultLines.find((f) => f.state === 'gap' && f.crossTeam);
   if (gap) {
     const quiet = gap.counts?.comment || gap.counts?.mention ? 'the two owners are barely in touch' : "the two owners haven't been in touch in 90 days";
-    return `${gap.toTeam} is blocked by ${gap.fromTeam}, and ${quiet}.`;
+    return mine ? `${gap.from} blocks ${gap.to} across ${gap.fromTeam} and ${gap.toTeam}, and ${quiet}.` : `${gap.toTeam} is blocked by ${gap.fromTeam}, and ${quiet}.`;
   }
   const agent = d.faultLines.find((f) => f.state === 'agent-owned' && f.risk >= OPEN_RISK);
   if (agent) return `${agent.toTeam} is blocked by ${agent.fromTeam} on work an agent owns, so no human is having that conversation yet.`;
@@ -214,7 +219,9 @@ function draw() {
     ? 'Sample data: Northwind Pay, 5 teams, 13 people, 2 agents. Not your Jira.'
     : d.live
       ? `Read ${ago(d.computedAt)} from the demo Jira site, through the Faultline demo account${readText(d.stats)}. Refresh reads it again.`
-      : `Computed ${ago(d.computedAt)} as you, from what you can see in Jira${readText(d.stats)}${d.cached ? '. Refresh reads it again' : ''}.`;
+      : d.scope === 'mine'
+        ? `Your open work items and what they depend on, in every space you can see. Computed ${ago(d.computedAt)} as you${readText(d.stats)}${d.cached ? '. Refresh reads it again' : ''}.`
+        : `Computed ${ago(d.computedAt)} as you, from what you can see in Jira${readText(d.stats)}${d.cached ? '. Refresh reads it again' : ''}.`;
   $('headline').textContent = headline(d);
   $('notes').innerHTML = (d.notes ?? []).map((n) => `<li>${esc(n)}</li>`).join('');
   $('notes-wrap').hidden = !(d.notes ?? []).length;
@@ -244,17 +251,35 @@ function renderFocusChip() {
     : '';
 }
 
+/** The fault lines the list shows: open ones (risk 30+), in focus, after the filters. */
+const visibleFaults = (d) => d.faultLines.filter((f) => inFocus(f, ui.focus) && (ui.showCovered || f.risk >= OPEN_RISK) && (!ui.highOnly || f.risk >= HIGH_RISK));
+
+let spaceKey = null; // from the Forge context, for the summary's title
+function summaryTitle() {
+  const where = ui.mode === 'sample' ? 'Northwind Pay sample org' : ui.mode === 'mine' ? 'my work' : spaceKey ?? 'this space';
+  return `Faultline: ${where}${ui.focus ? ` (${ui.focus.team ? 'team' : 'pair'} ${focusName()})` : ''}`;
+}
+
+/** F6: the list as plain text. The text also lands in a textarea, so it can be copied by hand. */
+function copySummary() {
+  const text = summaryText(data, visibleFaults(data), { title: summaryTitle() });
+  $('summary-text').value = text;
+  copyText(text, $('summary-text'), 'Summary copied');
+}
+
 function renderFaults() {
   const d = data;
   if (!d.requirements) {
-    $('faults').innerHTML = `<div class="empty"><b>Nothing to coordinate yet.</b><p>Faultline looks at work items in this space that block, or are blocked by, other work. Link work items with "blocks", then press Refresh.</p><button class="btn" id="try-sample">See it on the sample org</button></div>`;
+    $('faults').innerHTML = d.scope === 'mine'
+      ? `<div class="empty"><b>Nothing to coordinate on your work.</b><p>None of the open work items assigned to you blocks, or is blocked by, other work. When one does, it shows up here with who to talk to.</p><button class="btn subtle" id="try-sample">See it on the sample org</button></div>`
+      : `<div class="empty"><b>Nothing to coordinate yet.</b><p>Faultline looks at work items in this space that block, or are blocked by, other work. Link work items with "blocks", then press Refresh.</p><button class="btn" id="try-sample">See it on the sample org</button></div>`;
     return;
   }
   const bridges = d.bridges ?? [];
   const bridgeOf = (f) => bridges.find((b) => b.from === f.from && b.to === f.to) ?? null;
   const thread = (f) => (d.sample ? sample.threads[keyOf(f)] ?? [] : []);
   // Open fault lines (risk 30+) always; low-risk ones only with "Show covered and low-risk".
-  const faults = d.faultLines.filter((f) => inFocus(f, ui.focus) && (ui.showCovered || f.risk >= OPEN_RISK) && (!ui.highOnly || f.risk >= HIGH_RISK));
+  const faults = visibleFaults(d);
   const healed = bridges.filter((b) => b.status === 'connected')
     .map((b) => (d.covered ?? []).find((c) => c.from === b.from && c.to === b.to)).filter(Boolean)
     .filter((c) => inFocus(c, ui.focus));
@@ -275,7 +300,7 @@ function renderFaults() {
       const low = d.faultLines.filter((f) => f.risk < OPEN_RISK).length;
       return low
         ? `<div class="empty"><b>No open fault lines.</b><p>${low} low-risk ${low === 1 ? 'dependency is' : 'dependencies are'} hidden: tick "Show covered and low-risk" to see ${low === 1 ? 'it' : 'them'}.</p></div>`
-        : '<div class="empty"><b>No fault lines.</b><p>Every dependency in this space has owners who have talked recently.</p></div>';
+        : `<div class="empty"><b>No fault lines.</b><p>Every dependency ${d.scope === 'mine' ? 'of your work' : 'in this space'} has owners who have talked recently.</p></div>`;
     })();
 }
 
@@ -457,6 +482,7 @@ function setMode(m) {
   shownCong = null;
   data = null;
   for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === m));
+  $('summary-text').hidden = true;
   $('refresh').hidden = m === 'sample';
   load();
 }
@@ -511,6 +537,7 @@ document.addEventListener('click', (e) => {
   if (t.id === 'try-sample') { setMode('sample'); return; }
   if (t.id === 'retry') { if (ui.mode === 'sample') { epoch++; sample = pg.createSample(); } load(); return; }
   if (t.id === 'refresh') { load(true); return; }
+  if (t.id === 'copy-summary') { copySummary(); return; }
   if (t.id === 'pg-reset') { resetSample(); return; }
   if (t.id === 'pg-copy') { copyTerm(); return; }
   if (t.id === 'mcp-copy') { copyText(MCP_COMMAND, $('mcp-cmd'), 'Command copied'); return; }
@@ -542,6 +569,9 @@ if (EMBED === 'demo') {
   for (const b of document.querySelectorAll('[data-mode]')) b.closest('.seg').hidden = true;
   $('refresh').hidden = true;
 }
+// Outside Jira (the public site) "you" would be the site's shared account: no "My work" there.
+if (EMBED) document.querySelector('[data-mode="mine"]')?.setAttribute('hidden', '');
 view.theme?.enable?.().catch(() => {});
+Promise.resolve().then(() => view.getContext?.()).then((c) => { spaceKey = c?.extension?.project?.key ?? null; }).catch(() => {});
 rovo.isEnabled().then((on) => { rovoOn = !!on; if (data) keepFocus(renderFaults); }).catch(() => {});
 load().then(maybeProbe); // the probe runs in development builds only
