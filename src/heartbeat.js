@@ -73,7 +73,10 @@ export async function s8Measure(client) {
   const t0 = Date.now();
   const line = { id: 'S8' };
   try {
+    const ts = Date.now();
     const site = await readSite(client);
+    line.siteMs = Date.now() - ts; // what the two settings reads cost every page load
+    line.fields = await client.get('/rest/api/3/field').then((f) => (Array.isArray(f) ? f.length : null)).catch(() => null);
     // Link type names and wordings are site configuration, not people.
     Object.assign(line, siteShape(site), { types: (site.linkTypes ?? []).map((t) => ({ name: t.name, kind: t.kind, first: t.subjectBlocks })), clause: site.linkClause.length });
     const projects = await client.get('/rest/api/3/project/search?maxResults=50&typeKey=software');
