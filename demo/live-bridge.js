@@ -63,6 +63,8 @@ function askPasscode(retry) {
 }
 
 async function openBridge({ from, to }) {
+  // Don't ask for a passcode the site can't use.
+  if (live?.writes === false) return { error: 'Bridge not opened: opening bridges is switched off on this site right now.' };
   for (let attempt = 0; attempt < 3; attempt++) {
     const passcode = store.get() ?? await askPasscode(attempt > 0);
     if (!passcode) return { error: 'Bridge not opened: it needs the demo passcode.' };

@@ -37,7 +37,7 @@ function fakeGemini() {
   };
 }
 
-export async function startLiveSite() {
+export async function startLiveSite({ passcode = PASSCODE } = {}) {
   const jira = await startMockJira();
   const cfgPath = path.join(os.tmpdir(), `faultline-ui-cast-${process.pid}.json`);
   const who = { you: 'arjun@demo.test', mei: 'mei@demo.test', priya: 'priya@demo.test' };
@@ -45,7 +45,7 @@ export async function startLiveSite() {
   const cast = (...a) => run('node', ['seed/cast.mjs', ...a], { env: { ...process.env, FAULTLINE_CAST_CONFIG: cfgPath } });
   await cast();
   const api = createApi({
-    env: { JIRA_SITE: jira.url, JIRA_EMAIL: who.you, JIRA_API_TOKEN: 'ui-token', FAULTLINE_SPACES: 'NWPAY,NWIDN,NWPLT', FAULTLINE_WRITE_PASSCODE: PASSCODE, GEMINI_API_KEY: 'ui-key' },
+    env: { JIRA_SITE: jira.url, JIRA_EMAIL: who.you, JIRA_API_TOKEN: 'ui-token', FAULTLINE_SPACES: 'NWPAY,NWIDN,NWPLT', FAULTLINE_WRITE_PASSCODE: passcode, GEMINI_API_KEY: 'ui-key' },
     fetchImpl: fakeGemini(),
     prompt: fs.readFileSync(PROMPT_FILE, 'utf8'),
   });

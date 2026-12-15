@@ -467,6 +467,25 @@ try {
     } finally {
       bare.server.close();
     }
+
+    // Reads on, writes off (no passcode set on the server): the page never asks for one.
+    const readOnly = await startLiveSite({ passcode: '' });
+    try {
+      await goto(`${readOnly.url}/?space=NWPAY`);
+      // The not-connected page retries its read; a late 503 from that server can log after its step.
+      await sleep(400);
+      for (let i = b.errors.length - 1; i >= 0; i--) if (b.errors[i].includes(`${bare.url}/api/space`) && /status of 503/.test(b.errors[i])) b.errors.splice(i, 1);
+      await step('site, writes off: "Open a bridge" says so without asking for a passcode, and posts nothing', async () => {
+        await b.waitFor('document.querySelector("#issue [data-panel-bridge]")', 15000);
+        const before = readOnly.comments();
+        await b.click('#issue [data-panel-bridge]');
+        await b.waitFor('[...document.querySelectorAll("body *")].some((e) => e.children.length === 0 && e.textContent.includes("switched off on this site"))', 5000);
+        ok(!(await b.evaluate('document.getElementById("pass-dlg").open')), 'no passcode dialog');
+        ok(readOnly.comments() === before, 'nothing posted');
+      });
+    } finally {
+      readOnly.close();
+    }
   } else {
     console.log('- site skipped: run "npm run demo" first');
   }

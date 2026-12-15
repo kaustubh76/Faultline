@@ -127,8 +127,11 @@ function card(f, bridge, covered) {
     ? `<span class="lz g">Covered</span>${bridge?.status === 'connected' ? `<span class="lz n">${esc(BRIDGE.connected)}</span>` : ''}`
     : `<span class="lz ${riskClass(f.risk)}">Risk ${f.risk}</span><span class="lz n">${esc(STATE[f.state] ?? f.state)}</span>`;
   const label = f.steward ? `Loop in ${f.steward}` : f.bridge ? `Open a bridge via ${f.bridge}` : 'Open a bridge';
+  const [a, b] = f.owners ?? [];
   const body = covered
-    ? (bridge?.status === 'connected' ? `The bridge worked: ${esc(f.owners[0])} and ${esc(f.owners[1])} are talking now.` : `${esc(f.owners[0])} and ${esc(f.owners[1])} are in recent contact. Nothing to do.`)
+    ? (a && a === b ? `${esc(a)} owns both sides. Nothing to do.`
+      : bridge?.status === 'connected' ? `The bridge worked: ${esc(a)} and ${esc(b)} are talking now.`
+        : `${esc(a)} and ${esc(b)} are in recent contact. Nothing to do.`)
     : esc(f.explanation);
   const action = covered ? '' : bridge
     ? `<p class="small"><span class="lz n">${esc(BRIDGE[bridge.status] ?? bridge.status)}</span> Opened ${esc(ago(bridge.openedAt))}. Faultline checks back in two days.</p>`
@@ -147,7 +150,8 @@ $('issue')?.addEventListener('click', async (e) => {
   if (res.error || res.ok === false) {
     b.disabled = false;
     b.textContent = 'Open a bridge';
-    toast(`Couldn't open the bridge: ${res.error ?? res.message}`);
+    const why = res.error ?? res.message;
+    toast(/^Bridge not opened/.test(why) ? why : `Couldn't open the bridge: ${why}`);
     return;
   }
   wroteAt = Date.now();
