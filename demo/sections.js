@@ -174,9 +174,13 @@ let asking = false;
 function starters() {
   const space = currentSpace() ?? 'this space';
   const top = view?.faultLines?.[0];
+  // The Broker reads only the demo spaces: ask about a work item in this one.
+  const mine = (k) => k?.startsWith(`${currentSpace()}-`);
+  const own = view?.faultLines?.find((f) => mine(f.to)) ?? null;
+  const startKey = own?.to ?? (mine(top?.from) ? top.from : null);
   const list = [
     `Where are the fault lines in ${space}?`,
-    top ? `Who should I talk to before I start ${top.to}?` : 'Who should I talk to before I start work here?',
+    startKey ? `Who should I talk to before I start ${startKey}?` : 'Who should I talk to before I start work here?',
     top ? `Why is ${top.from} blocking ${top.to} risky, and who can bridge it?` : 'Which dependency is most at risk?',
   ];
   $('starters').innerHTML = list.map((s) => `<button class="btn ghost" data-starter>${esc(s)}</button>`).join('');

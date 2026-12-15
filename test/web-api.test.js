@@ -144,13 +144,21 @@ test('bridges: passcode-gated, posted to Jira, read back from Jira, then Connect
     const off = createApi({ env: { ...site.env, FAULTLINE_WRITE_PASSCODE: '' } });
     assert.equal((await off.bridge({ from: tokens, to: ledger, passcode: '' })).status, 403, 'no passcode configured: writes off');
 
-    const api = createApi({ env: site.env });
+    // Only the blocked item's space is on the allowlist: dependencies cross spaces, and so do bridges.
+    const space = ledger.split('-')[0];
+    assert.notEqual(tokens.split('-')[0], space, 'the blocker lives in another space');
+    const api = createApi({ env: { ...site.env, FAULTLINE_SPACES: space } });
     assert.equal((await api.bridge({ from: tokens, to: ledger })).status, 401);
     const wrong = await api.bridge({ from: tokens, to: ledger, passcode: 'open sesame!' });
     assert.equal(wrong.status, 401);
     assert.equal(wrong.body.passcode, true);
     assert.equal(nComments(), before, 'a wrong passcode posts nothing');
-    assert.equal((await api.bridge({ from: 'MOBL-1', to: ledger, passcode: PASS })).status, 404, 'allowlist');
+    assert.equal((await api.bridge({ from: 'MOBL-1', to: 'MOBL-2', passcode: PASS })).status, 404, 'neither side on the allowlist');
+    const unlinked = await api.bridge({ from: 'MOBL-1', to: ledger, passcode: PASS });
+    assert.equal(unlinked.status, 200);
+    assert.equal(unlinked.body.ok, false, 'one side allowed, but no dependency between them');
+    assert.match(unlinked.body.message, /No open dependency/);
+    assert.equal(nComments(), before, 'nothing posted without a real dependency');
 
     const client = requestClient(readConfig(site.env));
     assert.equal(await jiraKv(client).get(`bridge:${tokens}__${ledger}`), null, 'no bridge yet');
@@ -175,7 +183,7 @@ test('bridges: passcode-gated, posted to Jira, read back from Jira, then Connect
     assert.equal(rec.a, 'acc-mei');
     assert.equal(rec.b, 'acc-arjun');
 
-    const view = await api.space({ key: 'NWPAY' });
+    const view = await api.space({ key: space });
     assert.ok(view.body.bridges.some((b) => b.from === tokens && b.to === ledger && b.status === 'open'), 'the page shows the bridge');
 
     await site.cast('reply', '--both');
@@ -184,7 +192,7 @@ test('bridges: passcode-gated, posted to Jira, read back from Jira, then Connect
     const done = await readBridge(requestClient(readConfig(site.env)), tokens, ledger);
     assert.equal(done.status, 'connected', 'the owners talked after the bridge opened');
     assert.ok(done.connectedAt);
-    const healed = await api.space({ key: 'NWPAY' });
+    const healed = await api.space({ key: space });
     assert.ok(healed.body.covered.some((c) => c.from === tokens && c.to === ledger), 'the fault line is covered now');
     assert.ok(healed.body.bridges.some((b) => b.from === tokens && b.status === 'connected'));
   } finally {

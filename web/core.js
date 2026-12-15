@@ -57,9 +57,13 @@ export function createApi({ env = process.env, fetchImpl = fetch, prompt = '', n
     if (!config.spaces.includes(pk)) refuse(404, `${pk} isn't one of the spaces on this demo site (${config.spaces.join(', ')}).`);
     return pk;
   };
-  const allowKey = (raw) => {
+  const validKey = (raw) => {
     const key = upper(raw);
     try { checkKey(key); } catch (e) { refuse(400, e.message); }
+    return key;
+  };
+  const allowKey = (raw) => {
+    const key = validKey(raw);
     allowSpace(projectOf(key));
     return key;
   };
@@ -170,8 +174,11 @@ export function createApi({ env = process.env, fetchImpl = fetch, prompt = '', n
       if (!config.passcode) refuse(403, 'Opening bridges from the public site is switched off.');
       if (!limits.bridge.take(ip)) refuse(429, 'Too many tries from here. Wait a while, then try again.');
       if (!sameSecret(body.passcode, config.passcode)) refuse(401, 'That passcode is not right.', { passcode: true });
-      const from = allowKey(body.from);
-      const to = allowKey(body.to);
+      // Dependencies cross spaces, so one side may live outside the demo spaces. One side must be
+      // on the allowlist, and openBridgeView posts only for a real open dependency between the two.
+      const from = validKey(body.from);
+      const to = validKey(body.to);
+      if (!config.spaces.includes(projectOf(from)) && !config.spaces.includes(projectOf(to))) allowSpace(projectOf(to));
       const res = await openBridgeView({ from, to, cloudId: null }, deps(client()));
       if (!res.ok) return { status: 200, body: { ok: false, message: res.message } };
       logLine('FAULTLINE_WEB_BRIDGE', { from, to, already: !!res.already });

@@ -37,7 +37,7 @@ export function sitePrompt(base, { space, spaces }) {
   return `${base.trim()}
 
 On this page you are answering on Faultline's public website, not inside Jira:
-- The live data is Faultline's demo Jira site, read through one demo account. Spaces you may read: ${spaces.join(', ')}. The person is looking at space ${space}; use it when they don't name a space.
+- The live data is Faultline's demo Jira site, read through one demo account. Spaces you may read: ${spaces.join(', ')}. The person is looking at space ${space}; use it when they don't name a space. Dependencies often cross into other spaces: when a question names two work items, call the tools with the one in a space you may read.
 - There is no "my work" here: every visitor reads as the same demo account, and the tools have no scope "mine". If someone asks about their own work or dependencies, say that in one sentence (inside their own Jira, Faultline answers for them), then answer for the space they're looking at.
 - Call the tools for every fact. If a tool returns an error, say what went wrong in one sentence.
 - You can't open bridges here. If the person wants one, tell them to press "Open a bridge" on that fault line on this page; it asks for the demo passcode.
