@@ -7,3 +7,5 @@ seed/users.json
 .DS_Store
 test/ui/out/
 seed/cast.json
+
+seed/backups/
