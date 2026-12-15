@@ -51,8 +51,9 @@ const SPRINT_STATE = { current: 'active', next: 'future' };
  * @param snapshot the collect() snapshot it came from (work items carry inScope and sprint)
  * @param filter   viewFilter() result
  * @param epic     { summary, end: epicEnd() } when filtering by epic
- * @returns the view with `window` and, on each blocking fault line, blockerDue plus
- *          beforeSprintEnds / beforeEpicEnds where there is an end to compare with
+ * @returns the view with `window` and, on each blocking fault line, blockerDue, blockerOverdue
+ *          (still open after its own deadline) and beforeSprintEnds / beforeEpicEnds where there
+ *          is an end to compare with (false for an overdue blocker or one with no date)
  */
 export function applyWindow(view, snapshot, filter, { now = Date.now(), epic = null } = {}) {
   if (!hasFilter(filter)) return view;
@@ -89,9 +90,13 @@ export function applyWindow(view, snapshot, filter, { now = Date.now(), epic = n
     const blocker = items.get(f.from);
     const blockerDue = blocker?.dueDate ? { due: blocker.dueDate, dueKind: blocker.dueKind, dueLabel: blocker.dueLabel, dueKey: blocker.key } : null;
     const out = { ...f, blockerDue };
+    // Still open after its own deadline: no plan says when it lands, so it isn't in time for anything.
+    const overdue = !!blockerDue && blockerDue.due < today;
+    if (overdue) out.blockerOverdue = true;
+    const inTime = (end) => !!blockerDue && !overdue && blockerDue.due <= end;
     const sprintEnds = state ? sprintEnd(f) : null;
-    if (sprintEnds) out.beforeSprintEnds = !!blockerDue && blockerDue.due <= sprintEnds;
-    if (window.epic?.ends) out.beforeEpicEnds = !!blockerDue && blockerDue.due <= window.epic.ends;
+    if (sprintEnds) out.beforeSprintEnds = inTime(sprintEnds);
+    if (window.epic?.ends) out.beforeEpicEnds = inTime(window.epic.ends);
     return out;
   });
   return { ...view, window, faultLines };

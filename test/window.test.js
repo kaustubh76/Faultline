@@ -256,3 +256,37 @@ test('find-fault-lines: refusals in plain words, and the sample says it has no s
     console.error = quietErr;
   }
 });
+
+test('an overdue blocker is never "in time": it is flagged, counted as late and listed first, even in the backlog', async () => {
+  const { applyWindow } = await import('../src/window.js');
+  const sprint = { name: 'Sprint 12', state: 'active', ends: dayIn(6) };
+  const w = (key, extra) => ({ key, inScope: false, sprint: null, dueDate: null, dueKind: null, dueLabel: null, ...extra });
+  const snapshot = {
+    workItems: [
+      w('A-1', { inScope: true, sprint, dueDate: dayIn(6), dueKind: 'sprint', dueLabel: 'Sprint 12' }),
+      w('A-2', { inScope: true, sprint, dueDate: dayIn(6), dueKind: 'sprint', dueLabel: 'Sprint 12' }),
+      w('B-1', { dueDate: dayIn(-2), dueKind: 'due' }), // still open two days after it was due
+      w('B-2', { dueDate: dayIn(3), dueKind: 'due' }),
+      w('B-3', { dueDate: dayIn(0), dueKind: 'due' }), // due today: not overdue yet
+    ],
+  };
+  const line = (from, to, risk) => ({ from, to, linkType: 'blocks', risk, state: 'gap', due: null, explanation: '', bridge: null });
+  const view = { congruence: 0.5, requirements: 3, computedAt: new Date(NOW).toISOString(), faultLines: [line('B-2', 'A-2', 90), line('B-3', 'A-2', 80), line('B-1', 'A-1', 50)] };
+
+  const current = applyWindow(view, snapshot, { sprint: 'current', epic: null }, { now: NOW });
+  const by = (v, from) => v.faultLines.find((f) => f.from === from);
+  assert.equal(by(current, 'B-1').blockerOverdue, true);
+  assert.equal(by(current, 'B-1').beforeSprintEnds, false, 'its date is before the sprint ends, but it has already slipped');
+  assert.equal(by(current, 'B-2').beforeSprintEnds, true);
+  assert.equal('blockerOverdue' in by(current, 'B-2'), false);
+  assert.equal(by(current, 'B-3').beforeSprintEnds, true, 'due today is still in time');
+  const answer = faultLinesAnswer(current, { space: 'A' });
+  assert.equal(answer.faultLines[0].dependency, 'B-1 blocks A-1', 'overdue first, ahead of riskier lines that land in time');
+  assert.equal(answer.faultLines[0].blockerOverdue, true);
+  assert.equal(answer.window.lateBlockers, 1);
+
+  const backlog = faultLinesAnswer(applyWindow(view, snapshot, { sprint: 'backlog', epic: null }, { now: NOW }), { space: 'A' });
+  assert.equal(backlog.faultLines[0].dependency, 'B-1 blocks A-1', 'with no end to compare with, an overdue blocker still leads');
+  assert.equal('beforeSprintEnds' in backlog.faultLines[0], false);
+  assert.equal(backlog.window.lateBlockers, 1);
+});

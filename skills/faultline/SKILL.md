@@ -67,7 +67,8 @@ When the developer asks what to pick up next, or whether a backlog item is ready
    and `daysLeft`. A backlog item whose blocker lands after that date, or has no date, isn't ready:
    say so, name the other owner and the `bridge` person, and suggest settling it first.
 3. In a sprint view, `beforeSprintEnds: false` marks the dependencies that could derail the sprint
-   already under way; they come first. `window.lateBlockers` counts them.
+   already under way; they come first. `blockerOverdue: true` means the work waited on is still
+   open after its own deadline. `window.lateBlockers` counts them.
 
 ## Example
 

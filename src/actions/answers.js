@@ -13,9 +13,10 @@ export const MINE_SCOPE = 'Your open work items and what they depend on, in ever
 
 /** find-fault-lines, from a summarise() view. Lists open fault lines only (risk 30+). */
 export function faultLinesAnswer(view, { space = null, sample = false, mine = false } = {}) {
-  const late = (f) => f.beforeSprintEnds === false || f.beforeEpicEnds === false;
+  const late = (f) => f.blockerOverdue === true || f.beforeSprintEnds === false || f.beforeEpicEnds === false;
   let open = view.faultLines.filter((f) => f.risk >= OPEN_RISK);
-  // A sprint or epic view puts first what could derail it: work waited on that lands after the end.
+  // A sprint or epic view puts first what could derail it: work waited on that is overdue, or lands
+  // after the end.
   if (view.window) open = [...open.filter(late), ...open.filter((f) => !late(f))];
   return {
     ...(sample ? { dataset: 'sample', note: SAMPLE_NOTE } : {}),
@@ -36,6 +37,7 @@ export function faultLinesAnswer(view, { space = null, sample = false, mine = fa
       ...(f.started ? { workStarted: true } : {}),
       // Sprint and epic views: when the work it waits on is planned to land, and whether that's in time.
       ...('blockerDue' in f ? { blockerDeadline: f.blockerDue ? deadlineText(f.blockerDue) : null } : {}),
+      ...(f.blockerOverdue ? { blockerOverdue: true } : {}),
       ...('beforeSprintEnds' in f ? { beforeSprintEnds: f.beforeSprintEnds } : {}),
       ...('beforeEpicEnds' in f ? { beforeEpicEnds: f.beforeEpicEnds } : {}),
       explanation: f.explanation,
