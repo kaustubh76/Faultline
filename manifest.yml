@@ -160,10 +160,8 @@ permissions:
     - write:jira-work
     - read:jira-user
     - storage:app
-    - read:graph:issue:jira
     - read:graph:user:atlassian
     - read:graph:team:atlassian
-    - read:graph:issue-comment:jira
 app:
   rovo:
     tag: fltline

@@ -68,6 +68,11 @@ export function startMockJira() {
       const words = m[2] ? wordings(m[2]) : null;
       return all.filter((i) => i.project === m[1] && linkedBy(i, words) && open(i));
     }
+    if ((m = jql.match(new RegExp(`^project in \\(([\\w,]+)\\) AND ${linkPart}`)))) {
+      const keys = m[1].split(',');
+      const words = m[2] ? wordings(m[2]) : null;
+      return all.filter((i) => keys.includes(i.project) && linkedBy(i, words) && open(i));
+    }
     if ((m = jql.match(new RegExp(`^assignee = currentUser\\(\\) AND ${linkPart}`)))) {
       const words = m[1] ? wordings(m[1]) : null;
       return all.filter((i) => i.assignee && i.assignee === me?.accountId && linkedBy(i, words) && open(i));

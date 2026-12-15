@@ -12,13 +12,17 @@
  *      app, logged as counts, work item keys and risks only (FAULTLINE_S1).
  *   selftest-3 S1b. who wrote the seeded comments? Author account types and how many threads
  *      have two or more human authors, in MOBL and MC (FAULTLINE_S1B, counts only).
+ *   selftest-4 S8 (Phase 5b). what do the new readings find on this site? Link types by kind,
+ *      and of up to 100 linked open work items in the software spaces, how many carry a due date,
+ *      an open sprint, an unreleased version or a Team value (FAULTLINE_S8, counts only).
  */
 import api, { route, getAppContext } from '@forge/api';
 import { store } from './data/cache.js';
 import { forgeClient } from './data/client.js';
 import { collect } from './data/collect.js';
 import { analyse } from './engine/faultline.js';
-import { mentionsIn, isFaultlineComment } from './data/jira.js';
+import { mentionsIn, isFaultlineComment, searchIssues, toWorkItem, linksOf, classifyLink, deadlineOf, itemTeam, FIELDS } from './data/jira.js';
+import { readSite, siteShape } from './data/site.js';
 
 const APP = 'bc746c7d-ea02-4923-90db-b8e49ec83118';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -58,6 +62,60 @@ export async function selfTest(cloudId) {
   });
   await once('selftest-2', s1Test);
   await once('selftest-3', talkTest);
+  await once('selftest-4', s8Test);
+}
+
+/** S8: link types by kind, and where deadlines and teams can come from on this site. Counts only. */
+const s8Test = () => s8Measure(forgeClient('app'));
+
+/** Exported for a dry run against the mock Jira; logs and returns the S8 line. */
+export async function s8Measure(client) {
+  const t0 = Date.now();
+  const line = { id: 'S8' };
+  try {
+    const site = await readSite(client);
+    // Link type names and wordings are site configuration, not people.
+    Object.assign(line, siteShape(site), { types: (site.linkTypes ?? []).map((t) => ({ name: t.name, kind: t.kind, first: t.subjectBlocks })), clause: site.linkClause.length });
+    const projects = await client.get('/rest/api/3/project/search?maxResults=50&typeKey=software');
+    const keys = (projects.values ?? []).map((p) => p.key).filter((k) => /^[A-Z][A-Z0-9_]+$/.test(k));
+    if (!keys.length) { line.items = 0; return line; }
+    const fields = [...FIELDS, site.fields.sprint, site.fields.team].filter(Boolean);
+    const issues = await searchIssues(client, `project in (${keys.join(',')}) AND issueLinkType is not EMPTY AND statusCategory != Done ORDER BY updated DESC`, 100, fields);
+    const items = new Map(issues.map((i) => [i.key, toWorkItem(i, (pk) => pk, site)]));
+    const links = { dependency: 0, relates: 0, ignore: 0, reversedByWording: 0 };
+    for (const i of issues) {
+      for (const l of i.fields.issuelinks ?? []) {
+        const c = classifyLink(l.type);
+        links[c.kind]++;
+        if (c.kind === 'dependency' && !c.subjectBlocks) links.reversedByWording++;
+      }
+    }
+    const has = (f, which) => {
+      if (which === 'due') return !!deadlineOf({ duedate: f.duedate });
+      if (which === 'sprint') return !!(site.fields.sprint && deadlineOf({ [site.fields.sprint]: f[site.fields.sprint] }, site));
+      if (which === 'release') return !!deadlineOf({ fixVersions: f.fixVersions });
+      return !!itemTeam(f, site);
+    };
+    const count = (which) => issues.filter((i) => has(i.fields, which)).length;
+    // Dependencies (both sides read) with no due date on either side that now get a deadline.
+    const deps = [...new Map(issues.flatMap(linksOf).filter((l) => l.type === 'blocks' && items.has(l.from) && items.has(l.to)).map((l) => [`${l.from}>${l.to}`, l])).values()];
+    const dueOnly = (k) => has(issues.find((i) => i.key === k).fields, 'due');
+    Object.assign(line, {
+      items: issues.length,
+      withDue: count('due'), withSprint: count('sprint'), withRelease: count('release'), withTeam: count('team'),
+      deadlineFrom: [...items.values()].reduce((m, w) => ({ ...m, [w.dueKind ?? 'none']: (m[w.dueKind ?? 'none'] ?? 0) + 1 }), {}),
+      links,
+      dependencies: deps.length,
+      gainedDeadline: deps.filter((l) => !dueOnly(l.from) && !dueOnly(l.to) && (items.get(l.from).dueDate || items.get(l.to).dueDate)).length,
+      teamFieldCrossTeam: deps.filter((l) => items.get(l.from).project === items.get(l.to).project && items.get(l.from).teamSet && items.get(l.to).teamSet && items.get(l.from).team !== items.get(l.to).team).length,
+    });
+  } catch (e) {
+    line.error = short(e);
+  } finally {
+    line.ms = Date.now() - t0;
+    console.log(`FAULTLINE_S8 ${JSON.stringify(line)}`);
+  }
+  return line;
 }
 
 /** S1b: is the seeded conversation written by people, or by an app? Counts only. */
