@@ -10,7 +10,9 @@
  *   chat(body)    POST /api/chat {messages,space}       the Broker: Gemini + Faultline's read tools
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { spaceView, issueView, openBridgeView, itemSnapshot, checkKey, checkProject } from '../src/service.js';
+import { spaceView, epicView, issueView, openBridgeView, itemSnapshot, checkKey, checkProject } from '../src/service.js';
+import { viewFilter, hasFilter } from '../src/window.js';
+import { SAMPLE_UNFILTERED } from '../src/actions/index.js';
 import { BUDGETS } from '../src/data/collect.js';
 import { getComments, linksOf, isFaultlineComment } from '../src/data/jira.js';
 import { faultLinesAnswer, coordinationAnswer, consultAnswer } from '../src/actions/answers.js';
@@ -192,11 +194,21 @@ export function createApi({ env = process.env, fetchImpl = fetch, prompt = '', n
 
   /** The Broker's tools: the same code as the Rovo actions, on the demo site or the sample org. */
   const toolsFor = (space) => ({
-    async find_fault_lines({ projectKey, dataset } = {}) {
-      if (isSample({ dataset })) return sampleFaultLines();
+    // sprint (current, next, backlog) and epic narrow the view, as in the Rovo action; anything else
+    // is refused by viewFilter ("Give a …") before it reaches JQL.
+    async find_fault_lines({ projectKey, dataset, sprint, epic } = {}) {
+      const filter = viewFilter({ sprint, epic });
+      if (isSample({ dataset })) {
+        const answer = sampleFaultLines();
+        return hasFilter(filter) ? { ...answer, notes: [...answer.notes, SAMPLE_UNFILTERED] } : answer;
+      }
+      const d = { ...deps(client()), budget: BUDGETS.action, nowMs: now() };
+      if (filter.epic && !projectKey) {
+        allowKey(filter.epic); // an epic names its own space, which must be one of the demo spaces
+        return faultLinesAnswer(await epicView({ cloudId: null, accountId: null, force: true, filter }, d));
+      }
       const pk = allowSpace(upper(projectKey || space));
-      const view = await spaceView({ projectKey: pk, cloudId: null, accountId: null, force: true },
-        { ...deps(client()), budget: BUDGETS.action, nowMs: now() });
+      const view = await spaceView({ projectKey: pk, cloudId: null, accountId: null, force: true, filter }, d);
       return faultLinesAnswer(view, { space: pk });
     },
     async check_coordination({ issueKey, dataset } = {}) {

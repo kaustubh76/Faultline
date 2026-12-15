@@ -185,7 +185,7 @@ function starters() {
   const list = [
     `Where are the fault lines in ${space}?`,
     startKey ? `Who should I talk to before I start ${startKey}?` : 'Who should I talk to before I start work here?',
-    top ? `Why is ${top.from} blocking ${top.to} risky, and who can bridge it?` : 'Which dependency is most at risk?',
+    `Which dependencies could derail the current sprint in ${space}?`,
   ];
   $('starters').innerHTML = list.map((s) => `<button class="btn ghost" data-starter>${esc(s)}</button>`).join('');
 }

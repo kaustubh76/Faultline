@@ -244,6 +244,45 @@ test('chat: Gemini calls Faultline\'s tools on live data and answers from them',
   }
 });
 
+test('chat: sprint, backlog and epic views, checked before JQL, on the demo spaces only', async () => {
+  const site = await castJira();
+  try {
+    const seen = [];
+    const calls = [
+      { projectKey: 'NWPAY', sprint: 'current' },
+      { sprint: 'someday' },
+      { epic: 'MOBL-2' },
+      { epic: 'MOBL-2 OR project = X' },
+      { sprint: 'backlog', dataset: 'sample' },
+    ];
+    // Five tool calls are more than one question may make: three on the first question, two on the next.
+    let next = 0;
+    let thisQuestion = 0;
+    const g = fakeGemini((n, body) => {
+      const part = body.contents.at(-1).parts[0];
+      if (part.functionResponse) seen.push(part.functionResponse.response);
+      else thisQuestion = 0;
+      if (next < calls.length && thisQuestion < 3) { thisQuestion++; return callTool('find_fault_lines', calls[next++]); }
+      return say('Done.');
+    });
+    const api = createApi({ env: { ...site.env, GEMINI_API_KEY: 'k' }, fetchImpl: g.fetchImpl, prompt: PROMPT });
+    assert.equal((await api.chat(ask('What could derail the current sprint?'), 'ip-w')).status, 200);
+    assert.equal((await api.chat(ask('And the epic?'), 'ip-w')).status, 200);
+    const [sprint, bad, outside, injected, sample] = seen;
+    assert.equal(sprint.result.space, 'NWPAY');
+    assert.match(sprint.result.window.about, /current sprint/);
+    assert.equal(typeof sprint.result.window.workItems, 'number');
+    assert.match(bad.result.error, /^Give a /, 'an unknown sprint value is refused in plain words');
+    assert.match(outside.result.error, /isn't one of the spaces/, 'an epic outside the demo spaces is refused');
+    assert.match(injected.result.error, /^Give a /, 'nothing unchecked reaches JQL');
+    assert.ok(sample.result.notes.some((n) => /no sprints or epics/.test(n)), 'the sample org says it has nothing to filter');
+    const decl = g.calls[0].body.tools[0].functionDeclarations.find((d) => d.name === 'find_fault_lines');
+    assert.deepEqual(Object.keys(decl.parameters.properties), ['projectKey', 'sprint', 'epic', 'dataset']);
+  } finally {
+    site.close();
+  }
+});
+
 test('chat: sample dataset, allowlist errors go to the model, and no write tool exists', async () => {
   const site = await castJira();
   try {

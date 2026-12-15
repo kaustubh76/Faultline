@@ -18,8 +18,16 @@ const DATASET = str('Leave empty for the live demo Jira site. Use "sample" only 
 export const DECLARATIONS = [
   {
     name: 'find_fault_lines',
-    description: 'Lists the dependencies in one Jira space whose owners have little recent contact in Jira (comment threads and @mentions, last 90 days): the congruence score and each open fault line with a 0-100 risk, an explanation and a bridge person.',
-    parameters: { type: 'OBJECT', properties: { projectKey: str('Jira space key, for example NWPAY. Leave empty for the space the person is looking at.'), dataset: DATASET } },
+    description: 'Lists the dependencies in one Jira space whose owners have little recent contact in Jira (comment threads and @mentions, last 90 days): the congruence score and each open fault line with a 0-100 risk, an explanation and a bridge person. With sprint or epic it covers only that sprint, the backlog or that epic, says when the sprint or epic ends, and flags work waited on that lands too late.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        projectKey: str('Jira space key, for example NWPAY. Leave empty for the space the person is looking at.'),
+        sprint: str('Only for a sprint or backlog question: "current" (this sprint), "next" (the next sprint) or "backlog" (work not planned into a sprint). Leave empty otherwise.'),
+        epic: str('Only for a question about one epic: its work item key, for example MOBL-2. Covers the epic and the work under it.'),
+        dataset: DATASET,
+      },
+    },
   },
   {
     name: 'check_coordination',
