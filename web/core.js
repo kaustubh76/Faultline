@@ -92,10 +92,11 @@ export function createApi({ env = process.env, fetchImpl = fetch, prompt = '', n
       const order = asked ? [asked] : [...new Set([config.defaultSpace, ...config.spaces].filter(Boolean))];
       let empty = null;
       let lastError = null;
+      const c = client(); // one client per request: the site's settings are read once, not per space tried
       for (const pk of order) {
         try {
           const view = await spaceView({ projectKey: pk, cloudId: null, accountId: null, force: true },
-            { ...deps(client()), budget: BUDGETS.page, nowMs: now() });
+            { ...deps(c), budget: BUDGETS.page, nowMs: now() });
           const body = { ...view, live: live(pk) };
           if (asked || view.requirements > 0 || pk === config.defaultSpace) return { status: 200, body, cache: force ? 'none' : 'short' };
           empty ??= body;
