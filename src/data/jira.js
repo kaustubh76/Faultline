@@ -107,6 +107,32 @@ export function deadlineOf(fields = {}, site = null) {
   return options.sort(byDate)[0] ?? null; // a stable sort: on a tie the due date wins
 }
 
+/**
+ * The sprint a work item is planned in: its active sprint, else its earliest future one.
+ * @returns {{name: string|null, state: 'active'|'future', ends: 'YYYY-MM-DD'|null}|null}
+ */
+export function openSprintOf(fields = {}, site = null) {
+  const list = site?.fields?.sprint ? fields[site.fields.sprint] : null;
+  const open = (Array.isArray(list) ? list : []).filter((s) => /^(active|future)$/i.test(s?.state ?? ''))
+    .map((s) => ({ name: s.name ?? null, state: s.state.toLowerCase(), ends: day(s.endDate), starts: day(s.startDate) }));
+  const pick = open.find((s) => s.state === 'active')
+    ?? open.sort((x, y) => String(x.starts ?? x.ends ?? '9').localeCompare(String(y.starts ?? y.ends ?? '9')))[0];
+  return pick ? { name: pick.name, state: pick.state, ends: pick.ends } : null;
+}
+
+/**
+ * When an epic has to be done: its due date, else its Target end (Jira Plans and the timeline),
+ * else the earliest of its sprint and release.
+ * @returns {{at: 'YYYY-MM-DD', kind: 'due'|'target'|'sprint'|'release', label: string|null}|null}
+ */
+export function epicEnd(fields = {}, site = null) {
+  const due = day(fields.duedate);
+  if (due) return { at: due, kind: 'due', label: null };
+  const target = site?.fields?.targetEnd ? day(fields[site.fields.targetEnd]) : null;
+  if (target) return { at: target, kind: 'target', label: null };
+  return deadlineOf(fields, site);
+}
+
 /** The work item's Atlassian team from the Jira Team field, when the site has one and it is set. */
 export function itemTeam(fields = {}, site = null) {
   const v = site?.fields?.team ? fields[site.fields.team] : null;
@@ -141,6 +167,7 @@ export function toWorkItem(issue, teamOf = (projectKey) => projectKey, site = nu
     priority: f.priority?.name ?? 'Medium',
     status: done ? 'Done' : f.status?.name ?? 'To Do',
     started: category === 'indeterminate', // In Progress, In Review, …: work has begun
+    sprint: openSprintOf(f, site), // for sprint views: which sprint, and when it ends
   };
 }
 

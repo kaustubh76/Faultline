@@ -13,11 +13,15 @@ export const MINE_SCOPE = 'Your open work items and what they depend on, in ever
 
 /** find-fault-lines, from a summarise() view. Lists open fault lines only (risk 30+). */
 export function faultLinesAnswer(view, { space = null, sample = false, mine = false } = {}) {
-  const open = view.faultLines.filter((f) => f.risk >= OPEN_RISK);
+  const late = (f) => f.beforeSprintEnds === false || f.beforeEpicEnds === false;
+  let open = view.faultLines.filter((f) => f.risk >= OPEN_RISK);
+  // A sprint or epic view puts first what could derail it: work waited on that lands after the end.
+  if (view.window) open = [...open.filter(late), ...open.filter((f) => !late(f))];
   return {
     ...(sample ? { dataset: 'sample', note: SAMPLE_NOTE } : {}),
     space: mine ? null : space,
     ...(mine ? { scope: MINE_SCOPE } : {}),
+    ...(view.window ? { window: windowAnswer(view.window, { space, mine, lateBlockers: open.filter(late).length }) } : {}),
     congruence: pct(view.congruence),
     ...(view.trend ? { trend: view.trend.filter((p) => p.congruence != null).map((p) => ({ week: p.at, congruence: pct(p.congruence) })) } : {}),
     dependencies: view.requirements,
@@ -30,12 +34,34 @@ export function faultLinesAnswer(view, { space = null, sample = false, mine = fa
       due: f.due,
       deadline: deadlineText(f), // "Sprint 12 ends 2026-12-18 (APP-1)": due date, sprint or release
       ...(f.started ? { workStarted: true } : {}),
+      // Sprint and epic views: when the work it waits on is planned to land, and whether that's in time.
+      ...('blockerDue' in f ? { blockerDeadline: f.blockerDue ? deadlineText(f.blockerDue) : null } : {}),
+      ...('beforeSprintEnds' in f ? { beforeSprintEnds: f.beforeSprintEnds } : {}),
+      ...('beforeEpicEnds' in f ? { beforeEpicEnds: f.beforeEpicEnds } : {}),
       explanation: f.explanation,
       bridge: f.bridge,
       ...(f.state === 'agent-owned' ? { accountableHuman: f.steward ?? 'not known yet' } : {}),
     })),
     openBridges: view.bridges ?? [],
     notes: view.notes ?? [],
+  };
+}
+
+const SPRINT_SCOPE = { current: ' in the current sprint', next: ' in the next sprint', backlog: ' not in an active or future sprint (the backlog)' };
+
+/** What a sprint, backlog or epic view covers, and when it ends (from window.js). */
+export function windowAnswer(w, { space = null, mine = false, lateBlockers = 0 } = {}) {
+  const epic = w.epic ? `epic ${w.epic.key}${w.epic.summary ? ` (${w.epic.summary})` : ''}` : null;
+  const who = mine ? `Your work items${epic ? ` under ${epic}` : ''}`
+    : epic ? `${epic[0].toUpperCase()}${epic.slice(1)} and its work items${space ? ` in ${space}` : ''}`
+      : `Work items${space ? ` in ${space}` : ''}`;
+  return {
+    about: `${who}${SPRINT_SCOPE[w.sprint] ?? ''}.`,
+    ...(w.sprint ? { sprint: w.sprint } : {}),
+    ...(w.sprints ? { sprints: w.sprints } : {}), // [{ name, ends, daysLeft, workItems }]
+    ...(w.epic ? { epic: w.epic } : {}), // { key, summary, ends, endsBy, daysLeft }
+    workItems: w.workItems,
+    lateBlockers,
   };
 }
 

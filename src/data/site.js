@@ -16,9 +16,10 @@ const SITE_MS = 5000;
 
 const SPRINT_FIELD = /gh-sprint$/;
 const TEAM_FIELD = /atlassian-team$|teams-custom-field-team$/;
+const TARGET_END_FIELD = /jpo-custom-field-baseline-end$/; // "Target end" (Jira Plans, the timeline)
 
 /** The site as Faultline assumed it before reading anything: what tests and fakes get. */
-export const PLAIN_SITE = Object.freeze({ linkTypes: null, linkClause: ANY_LINK, fields: Object.freeze({ sprint: null, team: null }) });
+export const PLAIN_SITE = Object.freeze({ linkTypes: null, linkClause: ANY_LINK, fields: Object.freeze({ sprint: null, team: null, targetEnd: null }) });
 
 /** A JQL string literal: double quotes, with quotes and backslashes escaped. */
 export const jqlString = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
@@ -43,7 +44,7 @@ export function siteFrom(typesRes, fieldsRes) {
   return {
     linkTypes,
     linkClause: linkClause(linkTypes),
-    fields: { sprint: find(SPRINT_FIELD), team: find(TEAM_FIELD, 'team') },
+    fields: { sprint: find(SPRINT_FIELD), team: find(TEAM_FIELD, 'team'), targetEnd: find(TARGET_END_FIELD) },
   };
 }
 

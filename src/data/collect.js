@@ -77,7 +77,11 @@ export async function collect({ client, jql, twg = null, budget = BUDGETS.panel,
     teamOfProject.set(proj.key, team.id);
     teams.set(team.id, team);
   }
-  const workItems = [...issues.values()].map((i) => toWorkItem(i, (pk) => teamOfProject.get(pk) ?? pk, site));
+  const seedKeys = new Set(seed.map((i) => i.key));
+  const workItems = [...issues.values()].map((i) => ({
+    ...toWorkItem(i, (pk) => teamOfProject.get(pk) ?? pk, site),
+    inScope: seedKeys.has(i.key), // matched the query (a sprint, an epic); the rest are the other sides
+  }));
   // Teams from the Jira Team field: one space can hold several teams.
   for (const w of workItems) if (w.teamSet && !teams.has(w.team)) teams.set(w.team, { id: w.team, name: w.teamName });
   if (workItems.some((w) => w.teamSet)) notes.push(TEAM_FIELD_NOTE);

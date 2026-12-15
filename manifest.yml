@@ -20,7 +20,7 @@ modules:
         talking, explains why, and opens a bridge conversation.
       prompt: resource:assets;agent-prompt.md
       conversationStarters:
-        - Where are our fault lines this sprint?
+        - Which dependencies could derail the current sprint?
         - Which of my dependencies need a conversation?
         - Who do I need to talk to before I start this work item?
         - Open a bridge on my riskiest dependency
@@ -36,8 +36,8 @@ modules:
       actionVerb: GET
       description: |
         Lists dependencies whose owners have little recent contact in Jira (comment threads and
-        @mentions, 90 days), in a space or in the asker's own work: congruence, and each open
-        fault line with a 0-100 risk, deadline, explanation and bridge person.
+        @mentions, 90 days) in a space, the asker's work, a sprint, the backlog or an epic:
+        congruence, and each open fault line with risk, deadline, explanation and bridge.
       inputs:
         projectKey:
           title: Jira space key
@@ -51,6 +51,19 @@ modules:
           required: false
           description: Use "mine" for the dependencies of the open work items assigned to the
             person asking, in every space they can see. Leave empty to analyse a space.
+        sprint:
+          title: Sprint
+          type: string
+          required: false
+          description: Narrows the view to "current" (the active sprint), "next" (the next planned
+            sprint) or "backlog" (work not in an active or future sprint). Needs a space, or scope
+            "mine". The answer says when each sprint ends and which blockers land after that.
+        epic:
+          title: Epic
+          type: string
+          required: false
+          description: Key of an epic, for example MOBL-2. Narrows the view to the epic and its child
+            work items, in whichever spaces they are, and says which blockers land after it ends.
         dataset:
           title: Dataset
           type: string

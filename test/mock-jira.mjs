@@ -22,7 +22,7 @@ export function startMockJira() {
   ]);
   // Custom field ids, as GET /field reports them. Work items carry sprints, team and fixVersions
   // when a test sets them (i.sprints, i.team, i.fixVersions).
-  const customFields = { sprint: 'customfield_10020', team: 'customfield_10001' };
+  const customFields = { sprint: 'customfield_10020', team: 'customfield_10001', targetEnd: 'customfield_10015' };
   const typeJson = (name) => ({ ...(linkTypes.get(name) ?? { name }) });
 
   const who = (req) => {
@@ -47,6 +47,8 @@ export function startMockJira() {
       fixVersions: i.fixVersions ?? [],
       [customFields.sprint]: i.sprints ?? null,
       [customFields.team]: i.team ?? null,
+      [customFields.targetEnd]: i.targetEnd ?? null,
+      parent: i.parent ? { key: i.parent } : null,
       issuelinks: links.flatMap((l) =>
         l.inward === i.key ? [{ id: l.id, type: typeJson(l.type), outwardIssue: { key: l.outward } }]
         : l.outward === i.key ? [{ id: l.id, type: typeJson(l.type), inwardIssue: { key: l.inward } }] : []),
@@ -58,12 +60,47 @@ export function startMockJira() {
   const linkedBy = (i, words) => links.some((l) => (l.inward === i.key || l.outward === i.key)
     && (!words || [linkTypes.get(l.type)?.inward, linkTypes.get(l.type)?.outward, l.type].some((w) => words.includes(w))));
 
+  /**
+   * The clauses of a sprint, backlog or epic view, as Jira reads them: openSprints() is the active
+   * sprints, futureSprints() the ones not started, and an item may also sit in closed sprints.
+   */
+  const sprintsOf = (i) => (Array.isArray(i.sprints) ? i.sprints : []);
+  const inState = (i, state) => sprintsOf(i).some((s) => s.state === state);
+  const VIEW_CLAUSES = [
+    [/^project = (\w+)/, (m) => (i) => i.project === m[1]],
+    [/^assignee = currentUser\(\)/, (m, me) => (i) => !!i.assignee && i.assignee === me?.accountId],
+    [/^\(key = ([\w-]+) OR parent = \1\)/, (m) => (i) => i.key === m[1] || i.parent === m[1]],
+    [/^parent = ([\w-]+)/, (m) => (i) => i.parent === m[1]],
+    [/^sprint in openSprints\(\)/, () => (i) => inState(i, 'active')],
+    [/^sprint in futureSprints\(\)/, () => (i) => inState(i, 'future')],
+    [/^\(sprint is EMPTY OR \(sprint not in openSprints\(\) AND sprint not in futureSprints\(\)\)\)/, () => (i) => !inState(i, 'active') && !inState(i, 'future')],
+    [/^sprint is EMPTY/, () => (i) => !sprintsOf(i).length],
+  ];
+  function viewClauses(text, me) {
+    const tests = [];
+    let rest = text;
+    while (rest) {
+      const hit = VIEW_CLAUSES.map(([re, make]) => [rest.match(re), make]).find(([m]) => m);
+      if (!hit) throw Object.assign(new Error(`mock JQL not supported: ${text}`), { status: 400 });
+      tests.push(hit[1](hit[0], me));
+      rest = rest.slice(hit[0][0].length).replace(/^ AND /, '');
+    }
+    return tests;
+  }
+
   /** The JQL Faultline actually sends, and nothing more. Unknown JQL is an error, as in Jira. */
   function matchJql(jql, me = null) {
     const all = [...issues.values()];
     let m;
     const linkPart = String.raw`issueLinkType (?:is not EMPTY|in \(((?:"(?:[^"\\]|\\.)*"(?:, )?)+)\))`;
     const open = (i) => !(/statusCategory != Done/.test(jql) && i.done);
+    // Sprint, backlog and epic views: "<clauses> AND issueLinkType … AND statusCategory != Done".
+    const filtered = jql.match(new RegExp(`^(.*?) AND ${linkPart} AND statusCategory != Done`));
+    if (filtered && /\bsprint (?:in|is)\b|\bparent = /.test(filtered[1])) {
+      const words = filtered[2] ? wordings(filtered[2]) : null;
+      const tests = viewClauses(filtered[1], me);
+      return all.filter((i) => tests.every((t) => t(i)) && linkedBy(i, words) && open(i));
+    }
     if ((m = jql.match(new RegExp(`^project = (\\w+) AND ${linkPart}`)))) {
       const words = m[2] ? wordings(m[2]) : null;
       return all.filter((i) => i.project === m[1] && linkedBy(i, words) && open(i));
@@ -112,6 +149,7 @@ export function startMockJira() {
           { id: 'fixVersions', name: 'Fix versions', custom: false, schema: { type: 'array', items: 'version', system: 'fixVersions' } },
           { id: customFields.sprint, name: 'Sprint', custom: true, schema: { type: 'array', items: 'json', custom: 'com.pyxis.greenhopper.jira:gh-sprint', customId: 10020 } },
           { id: customFields.team, name: 'Team', custom: true, schema: { type: 'team', custom: 'com.atlassian.jira.plugin.system.customfieldtypes:atlassian-team', customId: 10001 } },
+          { id: customFields.targetEnd, name: 'Target end', custom: true, schema: { type: 'date', custom: 'com.atlassian.jpo:jpo-custom-field-baseline-end', customId: 10015 } },
         ]);
       }
       if (p === '/rest/api/3/project/search') return send(200, { values: [...projects.values()] });

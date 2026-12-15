@@ -33,7 +33,7 @@ below are the tool keys.
 | --- | --- | --- |
 | `who-to-talk-to` | `issueKey` | Before writing code for a work item: who owns each dependency, whether you are in contact, risk, a bridge person, and a one-line `verdict` |
 | `check-coordination` | `issueKey` | One work item's dependencies, with an explanation for each |
-| `find-fault-lines` | `projectKey` (optional), `scope` (optional) | A space-wide view: congruence score and the open fault lines (risk 30+). `scope: "mine"` (or no space at all) covers the developer's own open work items, across spaces |
+| `find-fault-lines` | `projectKey`, `scope`, `sprint`, `epic` (all optional) | A space-wide view: congruence score and the open fault lines (risk 30+). `scope: "mine"` (or no space at all) covers the developer's own open work items, across spaces. `sprint: "current"`, `"next"` or `"backlog"` narrows it to a sprint or the backlog (with a space, or `scope: "mine"`); `epic: "PROJ-12"` to an epic and its children |
 
 Every read tool also takes `dataset: "sample"` to answer from Northwind Pay, a fictional sample
 org that ships with Faultline (try `PAY-142`). Answers from it say so; never present them as real.
@@ -55,6 +55,19 @@ org that ships with Faultline (try `PAY-142`). Answers from it say so; never pre
 3. Ask whether to continue, then proceed. Never block on a low-risk item.
 4. If the change touches an interface the other work item depends on (an API, a schema, a token
    format), add that to the note: it is the thing to confirm with the other owner.
+
+## Before you pull a backlog item into the sprint
+
+When the developer asks what to pick up next, or whether a backlog item is ready for the sprint:
+
+1. Call `find-fault-lines` with `{ "projectKey": "PROJ", "sprint": "backlog" }` (or with the
+   `epic` they are working through). Each fault line has `blockerDeadline`: when the work it waits
+   on is planned to land, or `null` if it isn't planned at all.
+2. Call it again with `"sprint": "current"`. `window.sprints` gives the sprint's name, end date
+   and `daysLeft`. A backlog item whose blocker lands after that date, or has no date, isn't ready:
+   say so, name the other owner and the `bridge` person, and suggest settling it first.
+3. In a sprint view, `beforeSprintEnds: false` marks the dependencies that could derail the sprint
+   already under way; they come first. `window.lateBlockers` counts them.
 
 ## Example
 

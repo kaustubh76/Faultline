@@ -3,9 +3,11 @@
  * and the rovo:mcp tools that coding agents (Claude Code, Cursor) call. Reads run as the person
  * asking, within BUDGETS.action (12 s), and say when data is partial (notes).
  * `dataset: "sample"` answers from the Northwind Pay sample org instead, labelled as such.
+ * find-fault-lines also takes `sprint` (current, next, backlog) and `epic` (a key): see window.js.
  */
 import { BUDGETS } from '../data/collect.js';
-import { spaceView, myView, itemSnapshot, openBridgeView, checkKey, checkProject } from '../service.js';
+import { spaceView, myView, epicView, itemSnapshot, openBridgeView, checkKey, checkProject } from '../service.js';
+import { viewFilter, hasFilter } from '../window.js';
 import { faultLinesAnswer, coordinationAnswer, consultAnswer } from './answers.js';
 import { isSample, sampleFaultLines, sampleCoordination, sampleConsult } from './sample.js';
 import { payloadShape } from '../probe-backend.js';
@@ -31,15 +33,24 @@ const action = (name, fn) => async (payload = {}) => {
 /** scope "mine" (or no space at all): the asker's own open work items, across every space they can see. */
 export const isMine = (p) => /^(mine|my|me|my work|own)$/i.test(String(p?.scope ?? '').trim());
 
+export const SAMPLE_UNFILTERED = 'The sample org has no sprints or epics to filter by: this is all of it.';
+
 export const findFaultLines = action('find-fault-lines', async (p, ctx) => {
-  if (isSample(p)) return sampleFaultLines();
-  const space = upper(p.projectKey) || (isMine(p) ? '' : upper(ctx.jira?.projectKey));
-  if (isMine(p) || !space) {
-    const view = await myView({ cloudId: ctx.cloudId, accountId: ctx.accountId ?? null }, { budget: BUDGETS.action });
-    return faultLinesAnswer(view, { mine: true });
+  const filter = viewFilter(p); // sprint: current, next or backlog; epic: a work item key. Else "Give a …"
+  if (isSample(p)) {
+    const answer = sampleFaultLines();
+    return hasFilter(filter) ? { ...answer, notes: [...answer.notes, SAMPLE_UNFILTERED] } : answer;
   }
-  const view = await spaceView({ projectKey: checkProject(space), cloudId: ctx.cloudId, accountId: ctx.accountId ?? null }, { budget: BUDGETS.action });
-  return faultLinesAnswer(view, { space });
+  const mine = isMine(p);
+  // An epic names its own scope: the space the person happens to be in doesn't narrow it.
+  const space = upper(p.projectKey) || (mine || filter.epic ? '' : upper(ctx.jira?.projectKey));
+  const who = { cloudId: ctx.cloudId, accountId: ctx.accountId ?? null, filter };
+  const deps = { budget: BUDGETS.action };
+  if (mine) return faultLinesAnswer(await myView(who, deps), { mine: true });
+  if (space) return faultLinesAnswer(await spaceView({ ...who, projectKey: checkProject(space) }, deps), { space });
+  if (filter.epic) return faultLinesAnswer(await epicView(who, deps));
+  if (filter.sprint) throw new Error('Give a Jira space key for the sprint, for example MOBL: each space plans its own sprints. Or use scope "mine" for your own work.');
+  return faultLinesAnswer(await myView(who, deps), { mine: true }); // no space at all: the asker's own work
 });
 
 export const checkCoordination = action('check-coordination', async (p, ctx) => {

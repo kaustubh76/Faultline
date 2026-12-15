@@ -65,12 +65,12 @@ test('the site: link wordings become a JQL clause (escaped); Sprint and Team fie
   assert.equal(jqlString('a "b" \\c'), '"a \\"b\\" \\\\c"');
   assert.equal(site.linkClause, `issueLinkType in ("is blocked by", "blocks", "relates to", ${jqlString('waits on "x"')}, ${jqlString('is needed by a\\b')})`);
   assert.doesNotMatch(site.linkClause, /clone/, 'clones are not asked for');
-  assert.deepEqual(site.fields, { sprint: 'customfield_10020', team: 'customfield_10001' });
+  assert.deepEqual(site.fields, { sprint: 'customfield_10020', team: 'customfield_10001', targetEnd: null });
   for (const [types, fields] of [[null, null], [{ comments: [] }, { comments: [] }], [{ issueLinkTypes: 'x' }, 'x']]) {
     const plain = siteFrom(types, fields);
     assert.equal(plain.linkClause, ANY_LINK);
     assert.equal(plain.linkTypes, null);
-    assert.deepEqual(plain.fields, { sprint: null, team: null });
+    assert.deepEqual(plain.fields, { sprint: null, team: null, targetEnd: null });
   }
   assert.equal(linkClause([t('Cloners', 'is cloned by', 'clones')].map((x) => ({ ...x, ...classifyLink(x) }))), ANY_LINK, 'nothing worth asking for: any link');
 });
@@ -81,7 +81,7 @@ test('readSite fails soft: an error or a junk answer gives the plain site, never
   for (const client of [throwing, junk]) {
     const site = await readSite(client);
     assert.equal(site.linkClause, PLAIN_SITE.linkClause);
-    assert.deepEqual(site.fields, { sprint: null, team: null });
+    assert.deepEqual(site.fields, { sprint: null, team: null, targetEnd: null });
   }
 });
 
