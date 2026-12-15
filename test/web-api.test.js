@@ -217,7 +217,9 @@ test('chat: Gemini calls Faultline\'s tools on live data and answers from them',
     assert.equal(first.headers['x-goog-api-key'], 'g-key');
     assert.match(first.body.systemInstruction.parts[0].text, /You are Faultline Broker/);
     assert.match(first.body.systemInstruction.parts[0].text, /looking at space NWPAY/);
+    assert.match(first.body.systemInstruction.parts[0].text, /no "my work" here/, 'the site says "mine" means nothing for a shared account');
     assert.deepEqual(first.body.tools[0].functionDeclarations.map((d) => d.name), ['find_fault_lines', 'check_coordination', 'who_to_talk_to']);
+    for (const d of first.body.tools[0].functionDeclarations) assert.ok(!('scope' in d.parameters.properties), `${d.name} has no scope on the public site`);
     const response = g.calls[1].body.contents.at(-1).parts[0].functionResponse;
     assert.equal(response.id, 'c1', 'the call id goes back with the answer');
     assert.equal(response.response.result.space, 'NWPAY', 'the tool read the live space');
