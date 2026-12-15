@@ -9,11 +9,13 @@
  * Bounded by a budget and a deadline so it never blows the Forge invocation limit; when the
  * budget runs out it returns what it has with a note, never silently.
  */
-import { searchIssues, getComments, toWorkItem, linksOf, interactionsFromComments, egoJql } from './jira.js';
+import { searchIssues, getComments, toWorkItem, linksOf, interactionsFromComments, egoJql, FIELDS } from './jira.js';
+import { readSite, ANY_LINK } from './site.js';
 import { withTimeout } from './timeout.js';
 
-const TEAMS_SKIPPED = "Atlassian Teams aren't available to Faultline on this site, so each space stands in for a team."; // same text as twg.js TEAMS_NOTE
+export const TEAMS_SKIPPED = "Atlassian Teams aren't available to Faultline on this site, so each space stands in for a team."; // same text as twg.js TEAMS_NOTE
 const TWG_MS = 5000; // one graph lookup, however many pages and retries it needs
+export const TEAM_FIELD_NOTE = 'Teams come from the Team field where it is set, and from the space elsewhere.';
 
 export const BUDGETS = {
   panel: { seed: 20, people: 12, egoPerPerson: 12, threads: 90, ms: 18000 },
@@ -26,25 +28,31 @@ export const BUDGETS = {
 /**
  * @param {object} p
  * @param {{get, post}} p.client   Jira client (forgeClient or fetchClient)
- * @param {string} p.jql           seed work items (the work map)
+ * @param {string|function} p.jql  seed work items (the work map), or (site) => JQL, so a query can ask
+ *                                 for the site's own dependency link types (site.linkClause)
  * @param {object=} p.twg          optional Teamwork Graph enricher (user context only)
  * @param {object=} p.budget       one of BUDGETS
+ * @param {object=} p.site         readSite() result, when the caller already has it
  */
-export async function collect({ client, jql, twg = null, budget = BUDGETS.panel, now = Date.now }) {
+export async function collect({ client, jql, twg = null, budget = BUDGETS.panel, now = Date.now, site = null }) {
   const started = now();
   const timeLeft = () => budget.ms - (now() - started);
   const notes = [];
   const stats = { seed: 0, linked: 0, egoIssues: 0, threads: 0, people: 0 };
 
+  // 0. The site's link types and Sprint/Team fields (fail-soft: plain behaviour without them).
+  site ??= await readSite(client);
+  const fields = [...FIELDS, site.fields?.sprint, site.fields?.team].filter(Boolean);
+
   // 1. Work map: seed items and their dependencies (one hop, across spaces).
-  const seed = await searchIssues(client, jql, budget.seed);
+  const seed = await seedSearch(client, jql, site, budget.seed, fields);
   stats.seed = seed.length;
   const issues = new Map(seed.map((i) => [i.key, i]));
   const links = [];
   for (const i of seed) links.push(...linksOf(i));
   const missing = [...new Set(links.flatMap((l) => [l.from, l.to]))].filter((k) => !issues.has(k));
   for (let i = 0; i < missing.length; i += 90) {
-    for (const it of await searchIssues(client, `key in (${missing.slice(i, i + 90).join(',')})`, 100)) issues.set(it.key, it);
+    for (const it of await searchIssues(client, `key in (${missing.slice(i, i + 90).join(',')})`, 100, fields)) issues.set(it.key, it);
   }
   stats.linked = issues.size - seed.length;
   const uniqueLinks = [...new Map(links.map((l) => [`${l.from}>${l.to}`, l])).values()]
@@ -68,7 +76,10 @@ export async function collect({ client, jql, twg = null, budget = BUDGETS.panel,
     teamOfProject.set(proj.key, team.id);
     teams.set(team.id, team);
   }
-  const workItems = [...issues.values()].map((i) => toWorkItem(i, (pk) => teamOfProject.get(pk) ?? pk));
+  const workItems = [...issues.values()].map((i) => toWorkItem(i, (pk) => teamOfProject.get(pk) ?? pk, site));
+  // Teams from the Jira Team field: one space can hold several teams.
+  for (const w of workItems) if (w.teamSet && !teams.has(w.team)) teams.set(w.team, { id: w.team, name: w.teamName });
+  if (workItems.some((w) => w.teamSet)) notes.push(TEAM_FIELD_NOTE);
 
   // 3. People: the owners of every work item in the work map.
   const people = new Map();
@@ -131,6 +142,21 @@ export async function collect({ client, jql, twg = null, budget = BUDGETS.panel,
     notes,
     stats,
   };
+}
+
+/**
+ * The seed search. A query built from the site's link types (issueLinkType in (…)) that Jira
+ * refuses falls back once to "any link", so an odd link type name can never break the page.
+ */
+async function seedSearch(client, jql, site, max, fields) {
+  if (typeof jql !== 'function') return searchIssues(client, jql, max, fields);
+  try {
+    return await searchIssues(client, jql(site), max, fields);
+  } catch (e) {
+    if (e?.status !== 400 || site.linkClause === ANY_LINK) throw e;
+    console.warn(`FAULTLINE_SITE ${JSON.stringify({ step: 'link-clause', status: 400 })}`);
+    return searchIssues(client, jql({ ...site, linkClause: ANY_LINK }), max, fields);
+  }
 }
 
 function byKey(items, key) {

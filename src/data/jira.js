@@ -6,22 +6,51 @@
  * so the same code runs in Forge (see client.js) and in tests against a mock Jira.
  */
 
-export const FIELDS = ['summary', 'assignee', 'reporter', 'status', 'duedate', 'priority', 'project', 'issuelinks', 'updated'];
+export const FIELDS = ['summary', 'assignee', 'reporter', 'status', 'duedate', 'priority', 'project', 'issuelinks', 'updated', 'fixVersions'];
 
-/** Links whose type we treat as a dependency. Everything else is "relates". */
-const DEPENDENCY_TYPES = /block|depend/i;
+/**
+ * What a Jira link type means for Faultline, from its name and its wording ("blocks" /
+ * "is blocked by"), which every issuelinks entry carries:
+ *  - dependency: one item has to finish before the other (Blocks, or custom "Dependency",
+ *    "Prerequisite", "Requires" types);
+ *  - relates: kept as a weak tie (Relates);
+ *  - ignore: links Jira and Jira Service Management make for other reasons (Cloners, Duplicate,
+ *    Problem/Incident, Issue split, …). They are not a reason for two people to talk.
+ * subjectBlocks: in "THIS <outward wording> OTHER", does THIS have to finish first? "blocks",
+ * "is required by" say yes; "depends on", "is blocked by", "requires" say no. With no wording to
+ * go on (tests, odd sites) the name decides, as it always did: THIS blocks OTHER.
+ */
+const DEPENDENCY = /block|depend|prerequisite|requir|\bneed/i;
+const RELATES = /relat/i;
+const WAITS = /blocked by|depends on|dependent on|\brequires\b|\bneeds\b|waits (?:for|on)|has (?:a )?prerequisite/i;
+const FIRST = /\bblocks\b|required (?:by|for)|needed (?:by|for)|prerequisite (?:for|of|to)|is a prerequisite|depended on by|dependency (?:of|for)|\benables\b/i;
+
+export function classifyLink(type) {
+  const name = String(type?.name ?? '');
+  const inward = String(type?.inward ?? '');
+  const outward = String(type?.outward ?? '');
+  const text = `${name} ${inward} ${outward}`.trim();
+  if (!text) return { kind: 'relates', subjectBlocks: true }; // nothing to go on: the old default
+  if (!DEPENDENCY.test(text)) return { kind: RELATES.test(text) ? 'relates' : 'ignore', subjectBlocks: true };
+  let subjectBlocks = true;
+  if (WAITS.test(outward)) subjectBlocks = false;
+  else if (FIRST.test(outward)) subjectBlocks = true;
+  else if (WAITS.test(inward)) subjectBlocks = true; // the inward wording waits, so the outward one goes first
+  else if (FIRST.test(inward)) subjectBlocks = false;
+  return { kind: 'dependency', subjectBlocks };
+}
 
 /** Jira work item keys and account ids are validated before they go into JQL or paths. */
 export const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 export const PROJECT_KEY = /^[A-Z][A-Z0-9_]+$/;
 const ACCOUNT_ID = /^[A-Za-z0-9:_-]+$/;
 
-export async function searchIssues(client, jql, max = 100) {
+export async function searchIssues(client, jql, max = 100, fields = FIELDS) {
   const out = [];
   let nextPageToken;
   do {
     const page = await client.post('/rest/api/3/search/jql', {
-      jql, fields: FIELDS, maxResults: Math.min(100, max - out.length), nextPageToken,
+      jql, fields, maxResults: Math.min(100, max - out.length), nextPageToken,
     });
     out.push(...(page.issues ?? []));
     nextPageToken = page.isLast === false || page.nextPageToken ? page.nextPageToken : undefined;
@@ -52,10 +81,49 @@ export function mentionsIn(adf, out = new Set()) {
   return out;
 }
 
-/** Convert a Jira issue to a Faultline work item. Team defaults to the space key. */
-export function toWorkItem(issue, teamOf = (projectKey) => projectKey) {
+const day = (s) => (typeof s === 'string' && !Number.isNaN(Date.parse(s)) ? s.slice(0, 10) : null);
+const byDate = (x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : 0);
+
+/**
+ * The date a work item has to be ready by: the earliest of its due date, the end of the open sprint
+ * it is planned in, and the release date of its unreleased fix version. Software teams often leave
+ * the due date empty and plan by sprint and release instead.
+ * @param site from readSite(): which custom field holds the sprint (null: due dates and releases only)
+ * @returns {{at: 'YYYY-MM-DD', kind: 'due'|'sprint'|'release', label: string|null}|null}
+ */
+export function deadlineOf(fields = {}, site = null) {
+  const options = [];
+  const due = day(fields.duedate);
+  if (due) options.push({ at: due, kind: 'due', label: null });
+  const sprints = site?.fields?.sprint ? fields[site.fields.sprint] : null;
+  for (const s of Array.isArray(sprints) ? sprints : []) {
+    const end = day(s?.endDate);
+    if (end && /^(active|future)$/i.test(s?.state ?? '')) options.push({ at: end, kind: 'sprint', label: s.name ?? null });
+  }
+  for (const v of Array.isArray(fields.fixVersions) ? fields.fixVersions : []) {
+    const at = day(v?.releaseDate);
+    if (at && !v.released && !v.archived) options.push({ at, kind: 'release', label: v.name ?? null });
+  }
+  return options.sort(byDate)[0] ?? null; // a stable sort: on a tie the due date wins
+}
+
+/** The work item's Atlassian team from the Jira Team field, when the site has one and it is set. */
+export function itemTeam(fields = {}, site = null) {
+  const v = site?.fields?.team ? fields[site.fields.team] : null;
+  if (!v || typeof v !== 'object' || v.id == null) return null;
+  return { id: `team:${v.id}`, name: v.name ?? v.title ?? 'Team' };
+}
+
+/**
+ * Convert a Jira issue to a Faultline work item. The team is the item's Team field value when set,
+ * otherwise teamOf(its space) (an Atlassian team for the space, or the space itself).
+ */
+export function toWorkItem(issue, teamOf = (projectKey) => projectKey, site = null) {
   const f = issue.fields;
-  const done = f.status?.statusCategory?.key === 'done';
+  const category = f.status?.statusCategory?.key;
+  const done = category === 'done';
+  const deadline = deadlineOf(f, site);
+  const team = itemTeam(f, site);
   return {
     key: issue.key,
     id: issue.id ?? null, // numeric id: Jira events name work items by id
@@ -63,22 +131,36 @@ export function toWorkItem(issue, teamOf = (projectKey) => projectKey) {
     assignee: f.assignee?.accountId ?? null,
     assigneeName: f.assignee?.displayName ?? null,
     assigneeType: f.assignee?.accountType ?? null, // 'app' for agents and bots
-    team: teamOf(f.project?.key),
+    team: team?.id ?? teamOf(f.project?.key),
+    teamName: team?.name ?? null,
+    teamSet: !!team, // from the Team field (see analyse: only then can one space hold two teams)
     project: f.project?.key,
-    dueDate: f.duedate ?? null,
+    dueDate: deadline?.at ?? null,
+    dueKind: deadline?.kind ?? null,
+    dueLabel: deadline?.label ?? null,
     priority: f.priority?.name ?? 'Medium',
     status: done ? 'Done' : f.status?.name ?? 'To Do',
+    started: category === 'indeterminate', // In Progress, In Review, …: work has begun
   };
 }
 
-/** Dependency links of one issue, normalised to {from (blocks), to (is blocked), type}. */
+/**
+ * Dependency links of one issue, normalised to {from (has to finish first), to (waits), type}.
+ * type is 'blocks' for every dependency, whatever the site calls it, or 'relates'. Links of other
+ * kinds (clones, duplicates, incidents) are left out: see classifyLink.
+ */
 export function linksOf(issue) {
   const out = [];
   for (const l of issue.fields.issuelinks ?? []) {
-    const type = DEPENDENCY_TYPES.test(l.type?.name ?? '') ? 'blocks' : 'relates';
-    // Jira: outwardIssue present => this issue "<outward> outwardIssue" (e.g. this blocks X)
-    if (l.outwardIssue) out.push({ from: issue.key, to: l.outwardIssue.key, type });
-    if (l.inwardIssue) out.push({ from: l.inwardIssue.key, to: issue.key, type });
+    const { kind, subjectBlocks } = classifyLink(l.type);
+    if (kind === 'ignore') continue;
+    const type = kind === 'dependency' ? 'blocks' : 'relates';
+    // Jira: outwardIssue present => "THIS <outward wording> outwardIssue" (e.g. THIS blocks X);
+    // inwardIssue present => "THIS <inward wording> inwardIssue" (e.g. THIS is blocked by Y).
+    const other = l.outwardIssue?.key ?? l.inwardIssue?.key;
+    if (!other) continue;
+    const thisFirst = l.outwardIssue ? subjectBlocks : !subjectBlocks;
+    out.push(thisFirst ? { from: issue.key, to: other, type } : { from: other, to: issue.key, type });
   }
   return out;
 }

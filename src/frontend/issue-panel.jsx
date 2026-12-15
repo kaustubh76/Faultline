@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconcilerModule, { Box, Stack, Inline, Text, Heading, Button, Lozenge, SectionMessage, Spinner, Strong } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { OPEN_RISK, HIGH_RISK } from '../engine/faultline.js';
+import { OPEN_RISK, HIGH_RISK, deadlineText } from '../engine/faultline.js';
 
 // @forge/react is CommonJS; in this ES-module app its default import can be the exports object.
 const ForgeReconciler = ForgeReconcilerModule.default ?? ForgeReconcilerModule;
@@ -21,7 +21,8 @@ function Fault({ f, onBridge, busy, done, bridge }) {
           <Lozenge>{STATE[f.state] ?? f.state}</Lozenge>
           <Text><Strong>{f.from}</Strong> {verb(f)} <Strong>{f.to}</Strong></Text>
         </Inline>
-        <Text>{f.fromTeam} → {f.toTeam}{f.due ? ` · first due ${f.due}` : ''}</Text>
+        <Text>{f.fromTeam} → {f.toTeam}{f.due ? ` · ${deadlineText(f, { short: true })}` : ''}</Text>
+        {f.started ? <Inline space="space.100"><Lozenge appearance="inprogress">Work started</Lozenge></Inline> : null}
         <Text>{f.explanation}</Text>
         {bridge ? (
           <Inline space="space.100"><Lozenge appearance={bridge.status === 'connected' ? 'success' : bridge.status === 'stale' ? 'removed' : 'inprogress'}>{BRIDGE[bridge.status] ?? bridge.status}</Lozenge></Inline>

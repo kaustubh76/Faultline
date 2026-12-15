@@ -1,5 +1,6 @@
 /** Opening a bridge: one comment on each side, cross-watching, and a record for the follow-up loop. */
 import { addComment, addWatcher } from './data/jira.js';
+import { deadlineText } from './engine/faultline.js';
 
 const text = (t) => ({ type: 'text', text: t });
 const mention = (p) => ({ type: 'mention', attrs: { id: p.id, text: `@${p.name}` } });
@@ -27,7 +28,9 @@ export function bridgeComment({ fault, peopleById, otherKey, due }) {
   }
   const line = [text('Faultline: this work depends on '), text(otherKey), text('. ')];
   line.push(text(situation(fault.state)));
-  if (due) line.push(text(`First due date: ${due}. `));
+  // Where the date comes from, when it isn't a plain due date: "Deadline: Sprint 12 ends 2026-12-18 (APP-1)."
+  if (due && (fault.dueKind === 'sprint' || fault.dueKind === 'release')) line.push(text(`Deadline: ${deadlineText({ ...fault, due })}. `));
+  else if (due) line.push(text(`First due date: ${due}. `));
   const ask = [text('Proposing a 15-minute sync between ')];
   who.forEach((p, i) => { ask.push(mention(p)); ask.push(text(i < who.length - 2 ? ', ' : i === who.length - 2 ? ' and ' : '. ')); });
   if (bridge) ask.push(text(`${bridge.name} has worked with both sides and can broker it. `));

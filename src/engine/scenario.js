@@ -32,15 +32,15 @@ export const people = [
 ];
 
 export const workItems = [
-  { key: 'PAY-142', summary: 'Move ledger writes to idempotency keys', assignee: 'arjun', team: 'pay', dueDate: '2026-12-18', priority: 'High', status: 'In Progress' },
+  { key: 'PAY-142', summary: 'Move ledger writes to idempotency keys', assignee: 'arjun', team: 'pay', dueDate: '2026-12-18', dueKind: 'sprint', dueLabel: 'Payments sprint 24', priority: 'High', status: 'In Progress' },
   { key: 'PAY-150', summary: 'Emit payment events to the stream', assignee: 'sara', team: 'pay', dueDate: '2026-12-15', priority: 'Medium', status: 'In Progress' },
   { key: 'PAY-151', summary: 'Ledger read replicas', assignee: 'leo', team: 'pay', dueDate: '2027-01-20', priority: 'Medium', status: 'To Do' },
   { key: 'PAY-155', summary: '3DS2 challenge flow', assignee: 'leo', team: 'pay', dueDate: '2026-12-22', priority: 'High', status: 'In Progress' },
-  { key: 'IDN-77', summary: 'Rotating refresh tokens (token refresh v2)', assignee: 'mei', team: 'idn', dueDate: '2026-12-16', priority: 'High', status: 'In Progress' },
+  { key: 'IDN-77', summary: 'Rotating refresh tokens (token refresh v2)', assignee: 'mei', team: 'idn', dueDate: '2026-12-16', dueKind: 'release', dueLabel: 'Identity 3.2', priority: 'High', status: 'In Progress' },
   { key: 'IDN-80', summary: 'SSO for the merchant dashboard', assignee: 'tom', team: 'idn', dueDate: '2026-12-19', priority: 'Medium', status: 'In Progress' },
-  { key: 'PLAT-12', summary: 'Rate limiter for the public API', assignee: 'raj', team: 'plat', dueDate: '2026-12-17', priority: 'High', status: 'In Progress' },
+  { key: 'PLAT-12', summary: 'Rate limiter for the public API', assignee: 'raj', team: 'plat', dueDate: '2026-12-17', dueKind: 'sprint', dueLabel: 'Platform sprint 31', priority: 'High', status: 'In Progress' },
   { key: 'PLAT-20', summary: 'Upgrade Postgres to 16', assignee: 'kim', team: 'plat', dueDate: '2027-01-10', priority: 'Medium', status: 'To Do' },
-  { key: 'MOB-31', summary: 'Offline card wallet', assignee: 'copilot', team: 'mob', dueDate: '2026-12-20', priority: 'High', status: 'In Progress' },
+  { key: 'MOB-31', summary: 'Offline card wallet', assignee: 'copilot', team: 'mob', dueDate: '2026-12-20', dueKind: 'release', dueLabel: 'Wallet 1.0', priority: 'High', status: 'In Progress' },
   { key: 'MOB-35', summary: 'Merchant login screen', assignee: 'zoe', team: 'mob', dueDate: '2026-12-21', priority: 'Medium', status: 'To Do' },
   { key: 'DATA-9', summary: 'Fraud score v3 features', assignee: 'omar', team: 'data', dueDate: '2026-12-23', priority: 'High', status: 'In Progress' },
   { key: 'DATA-12', summary: 'Risk rules API', assignee: 'lina', team: 'data', dueDate: '2026-12-20', priority: 'Medium', status: 'In Progress' },

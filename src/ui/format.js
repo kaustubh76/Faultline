@@ -1,7 +1,7 @@
 /** Pure formatting helpers shared by the space page and the demo site. Browser-safe. */
-import { OPEN_RISK, HIGH_RISK } from '../engine/faultline.js';
+import { OPEN_RISK, HIGH_RISK, deadlineText } from '../engine/faultline.js';
 
-export { OPEN_RISK, HIGH_RISK };
+export { OPEN_RISK, HIGH_RISK, deadlineText };
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 

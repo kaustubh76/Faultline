@@ -3,7 +3,7 @@
  * the Jira path (src/actions/index.js), the sample dataset (src/actions/sample.js) and the
  * space page's coding-agent preview, so all three say the same thing.
  */
-import { analyse, whoToTalkTo, OPEN_RISK, HIGH_RISK } from '../engine/faultline.js';
+import { analyse, whoToTalkTo, deadlineText, OPEN_RISK, HIGH_RISK } from '../engine/faultline.js';
 
 const pct = (x) => `${Math.round(x * 100 + 1e-9)}%`; // 0.575 * 100 is 57.4999… in floating point
 const verb = (type) => (type === 'relates' ? 'relates to' : 'blocks');
@@ -25,6 +25,8 @@ export function faultLinesAnswer(view, { space = null, sample = false } = {}) {
       risk: f.risk,
       state: f.state,
       due: f.due,
+      deadline: deadlineText(f), // "Sprint 12 ends 2026-12-18 (APP-1)": due date, sprint or release
+      ...(f.started ? { workStarted: true } : {}),
       explanation: f.explanation,
       bridge: f.bridge,
       ...(f.state === 'agent-owned' ? { accountableHuman: f.steward ?? 'not known yet' } : {}),
@@ -50,6 +52,8 @@ export function coordinationAnswer(snapshot, key, opts = {}) {
         coordination: q.state,
         risk: q.risk,
         open: q.risk >= OPEN_RISK,
+        deadline: deadlineText(q),
+        ...(q.started ? { workStarted: true } : {}),
         explanation: fault && q.coverage < 1 ? fault.explanation : 'The two owners are in recent contact.',
         bridge: q.broker ? name(q.broker.id) : null,
         ...(q.state === 'agent-owned' ? { accountableHuman: q.steward ? name(q.steward.id) : 'not known yet' } : {}),

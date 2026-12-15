@@ -13,6 +13,17 @@ export function startMockJira() {
   const watchers = new Map();
   const log = [];
   let seq = 0;
+  // Link types as Jira describes them (GET /issueLinkType and every issuelinks entry). Tests add more.
+  const linkTypes = new Map([
+    ['Blocks', { name: 'Blocks', inward: 'is blocked by', outward: 'blocks' }],
+    ['Relates', { name: 'Relates', inward: 'relates to', outward: 'relates to' }],
+    ['Cloners', { name: 'Cloners', inward: 'is cloned by', outward: 'clones' }],
+    ['Duplicate', { name: 'Duplicate', inward: 'is duplicated by', outward: 'duplicates' }],
+  ]);
+  // Custom field ids, as GET /field reports them. Work items carry sprints, team and fixVersions
+  // when a test sets them (i.sprints, i.team, i.fixVersions).
+  const customFields = { sprint: 'customfield_10020', team: 'customfield_10001' };
+  const typeJson = (name) => ({ ...(linkTypes.get(name) ?? { name }) });
 
   const who = (req) => {
     const b64 = (req.headers.authorization ?? '').replace('Basic ', '');
@@ -33,16 +44,34 @@ export function startMockJira() {
       labels: i.labels ?? [],
       project: { key: i.project, id: projects.get(i.project)?.id, name: projects.get(i.project)?.name },
       updated: i.updated,
+      fixVersions: i.fixVersions ?? [],
+      [customFields.sprint]: i.sprints ?? null,
+      [customFields.team]: i.team ?? null,
       issuelinks: links.flatMap((l) =>
-        l.inward === i.key ? [{ id: l.id, type: { name: l.type }, outwardIssue: { key: l.outward } }]
-        : l.outward === i.key ? [{ id: l.id, type: { name: l.type }, inwardIssue: { key: l.inward } }] : []),
+        l.inward === i.key ? [{ id: l.id, type: typeJson(l.type), outwardIssue: { key: l.outward } }]
+        : l.outward === i.key ? [{ id: l.id, type: typeJson(l.type), inwardIssue: { key: l.inward } }] : []),
     },
   });
 
+  /** `issueLinkType in ("blocks", "is blocked by")`: the quoted wordings, unescaped. */
+  const wordings = (list) => [...list.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1].replace(/\\(.)/g, '$1'));
+  const linkedBy = (i, words) => links.some((l) => (l.inward === i.key || l.outward === i.key)
+    && (!words || [linkTypes.get(l.type)?.inward, linkTypes.get(l.type)?.outward, l.type].some((w) => words.includes(w))));
+
   /** The JQL Faultline actually sends, and nothing more. Unknown JQL is an error, as in Jira. */
-  function matchJql(jql) {
+  function matchJql(jql, me = null) {
     const all = [...issues.values()];
     let m;
+    const linkPart = String.raw`issueLinkType (?:is not EMPTY|in \(((?:"(?:[^"\\]|\\.)*"(?:, )?)+)\))`;
+    const open = (i) => !(/statusCategory != Done/.test(jql) && i.done);
+    if ((m = jql.match(new RegExp(`^project = (\\w+) AND ${linkPart}`)))) {
+      const words = m[2] ? wordings(m[2]) : null;
+      return all.filter((i) => i.project === m[1] && linkedBy(i, words) && open(i));
+    }
+    if ((m = jql.match(new RegExp(`^assignee = currentUser\\(\\) AND ${linkPart}`)))) {
+      const words = m[1] ? wordings(m[1]) : null;
+      return all.filter((i) => i.assignee && i.assignee === me?.accountId && linkedBy(i, words) && open(i));
+    }
     if ((m = jql.match(/^key = ([\w-]+)$/))) return all.filter((i) => i.key === m[1]);
     if ((m = jql.match(/^key in \(([^)]*)\)/))) { const ks = m[1].split(','); return all.filter((i) => ks.includes(i.key)); }
     if ((m = jql.match(/^id in \(([^)]*)\)/))) { const ids = m[1].split(','); return all.filter((i) => ids.includes(i.id)); }
@@ -70,6 +99,16 @@ export function startMockJira() {
     let m;
     try {
       if (p === '/rest/api/3/myself') return send(200, me);
+      if (p === '/rest/api/3/issueLinkType') return send(200, { issueLinkTypes: [...linkTypes.values()].map((t, n) => ({ id: String(10000 + n), ...t })) });
+      if (p === '/rest/api/3/field') {
+        return send(200, [
+          { id: 'summary', name: 'Summary', custom: false, schema: { type: 'string', system: 'summary' } },
+          { id: 'duedate', name: 'Due date', custom: false, schema: { type: 'date', system: 'duedate' } },
+          { id: 'fixVersions', name: 'Fix versions', custom: false, schema: { type: 'array', items: 'version', system: 'fixVersions' } },
+          { id: customFields.sprint, name: 'Sprint', custom: true, schema: { type: 'array', items: 'json', custom: 'com.pyxis.greenhopper.jira:gh-sprint', customId: 10020 } },
+          { id: customFields.team, name: 'Team', custom: true, schema: { type: 'team', custom: 'com.atlassian.jira.plugin.system.customfieldtypes:atlassian-team', customId: 10001 } },
+        ]);
+      }
       if (p === '/rest/api/3/project/search') return send(200, { values: [...projects.values()] });
       if (p === '/rest/api/3/project' && req.method === 'POST') {
         projects.set(data.key, { key: data.key, name: data.name, id: String(10000 + projects.size) });
@@ -130,7 +169,7 @@ export function startMockJira() {
         return i ? send(200, issueJson(i)) : send(404, {});
       }
       if (p === '/rest/api/3/search/jql' && req.method === 'POST') {
-        const found = matchJql(data.jql);
+        const found = matchJql(data.jql, me);
         const start = data.nextPageToken ? Number(data.nextPageToken) : 0;
         const size = data.maxResults ?? 50;
         const page = found.slice(start, start + size);
@@ -144,6 +183,6 @@ export function startMockJira() {
   });
   return new Promise((resolve) => server.listen(0, () => resolve({
     server, url: `http://127.0.0.1:${server.address().port}`,
-    state: { users, projects, issues, links, comments, watchers, log },
+    state: { users, projects, issues, links, comments, watchers, log, linkTypes, customFields },
   })));
 }

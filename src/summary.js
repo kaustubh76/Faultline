@@ -12,6 +12,9 @@ export function summarise(snapshot, result, notes, extra = {}) {
     fromTeam: team.get(r.fromTeam) ?? r.fromTeam, toTeam: team.get(r.toTeam) ?? r.toTeam,
     fromTeamId: r.fromTeam, toTeamId: r.toTeam,
     linkType: r.link?.type ?? 'blocks',
+    // Where the deadline comes from: a due date, a sprint's end or a release (see deadlineOf).
+    dueKind: r.dueKind ?? (r.due ? 'due' : null), dueLabel: r.dueLabel ?? null, dueKey: r.dueKey ?? null,
+    started: !!r.started,
   });
   return {
     congruence: result.congruence,

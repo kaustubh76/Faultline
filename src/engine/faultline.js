@@ -149,8 +149,10 @@ export function analyse(snap, opts = {}) {
     const b = to.assignee ?? null;
     const pa = a ? personById.get(a) : null;
     const pb = b ? personById.get(b) : null;
-    const crossTeam = from.team !== to.team;
-    const due = [from.dueDate, to.dueDate].filter(Boolean).sort()[0] ?? null;
+    const crossTeam = isCrossTeam(from, to);
+    // The deadline that matters is the earlier one, and where it comes from (due date, sprint, release).
+    const first = [from, to].filter((w) => w.dueDate).sort((x, y) => (x.dueDate < y.dueDate ? -1 : x.dueDate > y.dueDate ? 1 : 0))[0] ?? null;
+    const due = first?.dueDate ?? null;
     // The parts of the weight, kept so the UI can show why a dependency is risky.
     const factors = {
       link: LINK_WEIGHTS[link.type] ?? 0.5,
@@ -201,6 +203,9 @@ export function analyse(snap, opts = {}) {
     requirements.push({
       link, from: from.key, to: to.key, fromTeam: from.team, toTeam: to.team,
       a, b, crossTeam, due, weight, factors, direct, coverage, state, broker, steward, counts,
+      dueKind: first ? first.dueKind ?? 'due' : null, dueLabel: first?.dueLabel ?? null, dueKey: first?.key ?? null,
+      // The blocked work has begun while its blocker is still open: talk now, not at the handover.
+      started: isStarted(to),
       risk: Math.round(100 * Math.min(1, (weight * (1 - coverage)) / 2.5)),
     });
   }
@@ -215,6 +220,19 @@ export function analyse(snap, opts = {}) {
     .map((r) => ({ ...r, explanation: explain(r, personById, snap.teams) }));
 
   return { congruence, requirements, faultLines, teamMatrix: teamMatrix(snap, ties, requirements), ties };
+}
+
+/** Work has begun on an item: In Progress (or any status in that category) and not done. */
+const isStarted = (w) => w.status !== 'Done' && (w.started ?? w.status === 'In Progress');
+
+/**
+ * Different teams own the two sides. Items in different spaces belong to different teams unless the
+ * Team field says otherwise; inside one space, only two different Team field values make it
+ * cross-team (a space where only some items have a Team set must not invent cross-team links).
+ */
+function isCrossTeam(from, to) {
+  if (from.project && from.project === to.project && !(from.teamSet && to.teamSet)) return false;
+  return from.team !== to.team;
 }
 
 /** Required coordination vs actual tie strength for every team pair. */
@@ -270,6 +288,24 @@ export function evidenceText(counts = {}) {
   return parts.join(' and ');
 }
 
+/**
+ * Where a dependency's deadline comes from, in words: "Sprint 12 ends 2026-12-18 (APP-1)",
+ * "Release 2.4 on 2026-12-20 (APP-2)" or "Due 2026-12-18 (APP-1)". Plain text: escape it for HTML.
+ * Takes anything with due, dueKind, dueLabel and dueKey (a requirement or a summarised fault line).
+ */
+export function deadlineText(r, { short = false } = {}) {
+  if (!r?.due) return null;
+  if (short) { // for meta lines: "first due …", "Sprint 12 ends …", "release 2.4 on …"
+    if (r.dueKind === 'sprint') return `${r.dueLabel ?? 'sprint'} ends ${r.due}`;
+    if (r.dueKind === 'release') return `release ${r.dueLabel ? `${r.dueLabel} ` : ''}on ${r.due}`;
+    return `first due ${r.due}`;
+  }
+  const on = r.dueKey ? ` (${r.dueKey})` : '';
+  if (r.dueKind === 'sprint') return `${r.dueLabel ?? 'Sprint'} ends ${r.due}${on}`;
+  if (r.dueKind === 'release') return `Release ${r.dueLabel ? `${r.dueLabel} ` : ''}on ${r.due}${on}`;
+  return `Due ${r.due}${on}`;
+}
+
 function explain(r, personById, teams) {
   const team = (t) => teams.find((x) => x.id === t)?.name ?? t;
   const parts = [];
@@ -289,6 +325,7 @@ function explain(r, personById, teams) {
       ? `${pair} have only ${ev} in ${days} days, not enough to count as talking.`
       : `${pair} have no shared comment threads or mentions in ${days} days.`);
   }
+  if (r.started) parts.push(`Work on ${r.to} has started while ${r.from} is still open.`);
   if (r.crossTeam) parts.push(`Crosses ${team(r.fromTeam)} and ${team(r.toTeam)}.`);
   if (r.steward) parts.push(`Accountable human to loop in: ${name(personById, r.steward.id)}.`);
   else if (r.state === 'agent-owned') parts.push(`No accountable human is known yet: ask the agent's team who owns its work.`);
@@ -342,6 +379,8 @@ export function whoToTalkTo(snap, keys, opts = {}) {
       bridge: r.broker ? people.get(r.broker.id)?.name : null,
       // For agent-owned work: the human to talk to instead of the agent.
       accountable: r.steward ? people.get(r.steward.id)?.name ?? null : null,
+      deadline: deadlineText(r),
+      workStarted: !!r.started,
     };
   });
 }

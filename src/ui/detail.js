@@ -7,7 +7,7 @@
  *   [data-toggle=key]  expand or collapse a row     [data-bridge=key]  open a bridge
  *   [data-ask=key]     ask the Broker               [data-open=KEY]    open a work item
  */
-import { esc, riskClass, STATE, BRIDGE, VERB, pct, keyOf, initials, adfToHtml } from './format.js';
+import { esc, riskClass, STATE, BRIDGE, VERB, pct, keyOf, initials, adfToHtml, deadlineText } from './format.js';
 
 const FACTOR_MAX = { link: 1, urgency: 2, priority: 1.5, cross: 1 };
 const LINK_NAME = { blocks: 'Blocks', depends: 'Depends on', relates: 'Relates to' };
@@ -37,7 +37,7 @@ function whyRisk(f) {
   const open = 1 - (f.coverage ?? 0);
   return `<div class="fxs">
     ${row(esc(LINK_NAME[f.linkType] ?? 'Link'), x.link, x.link / FACTOR_MAX.link)}
-    ${row(f.due ? `Due ${esc(f.due)}` : 'No due date', x.urgency, x.urgency / FACTOR_MAX.urgency)}
+    ${row(f.due ? esc(deadlineText(f)) : 'No due date, sprint or release', x.urgency, x.urgency / FACTOR_MAX.urgency)}
     ${row('Priority', x.priority, x.priority / FACTOR_MAX.priority)}
     ${row(f.crossTeam ? 'Crosses teams' : 'Same team', x.cross, x.cross / FACTOR_MAX.cross)}
     ${row(`Not covered by talk (${pct(open)})`, open, open, 'hot')}
@@ -109,7 +109,7 @@ export function renderRow(f, { expanded = false, bridge = null, thread = [], rov
     <div class="risk ${riskClass(f.risk)}" aria-label="Risk ${f.risk} of 100">${f.risk}</div>
     <div class="body">
       <h3>${title(f, sample)}</h3>
-      <p class="meta">${esc(f.fromTeam)} → ${esc(f.toTeam)} · ${esc(STATE[f.state] ?? f.state)}${f.due ? ` · first due ${esc(f.due)}` : ''}</p>
+      <p class="meta">${esc(f.fromTeam)} → ${esc(f.toTeam)} · ${esc(STATE[f.state] ?? f.state)}${f.due ? ` · ${esc(deadlineText(f, { short: true }))}` : ''}${f.started ? ' <span class="chip started">Work started</span>' : ''}</p>
       <p>${esc(f.explanation)}</p>
       <div class="actions">${actions(f, { bridge, rovo, busy })}${toggle(f, expanded)}</div>
       ${expanded ? renderDetail(f, { bridge, thread }) : ''}
@@ -124,7 +124,7 @@ export function renderHealedRow(c, { expanded = false, bridge = null, thread = [
     <div class="risk lo" aria-label="Covered">✓</div>
     <div class="body">
       <h3>${title(c, sample)}</h3>
-      <p class="meta">${esc(c.fromTeam)} → ${esc(c.toTeam)} · Talking${c.due ? ` · first due ${esc(c.due)}` : ''}</p>
+      <p class="meta">${esc(c.fromTeam)} → ${esc(c.toTeam)} · Talking${c.due ? ` · ${esc(deadlineText(c, { short: true }))}` : ''}</p>
       <p>${esc(c.owners?.[0])} and ${esc(c.owners?.[1])} are talking now. The bridge worked.</p>
       <div class="actions"><span class="chip connected">${esc(BRIDGE.connected)}</span><button class="btn subtle" data-toggle="${k}" aria-expanded="${expanded}" aria-controls="d-${k}">${expanded ? 'Hide details' : 'Details'}</button></div>
       ${expanded ? `<div class="detail" id="d-${k}"><h4>Bridge</h4>${timeline(bridge)}${renderThread(thread)}</div>` : ''}

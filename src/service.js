@@ -13,7 +13,7 @@
  * without Forge.
  */
 import { forgeClient } from './data/client.js';
-import { collect, BUDGETS } from './data/collect.js';
+import { collect, BUDGETS, TEAMS_SKIPPED, TEAM_FIELD_NOTE } from './data/collect.js';
 import { twgEnricher } from './data/twg.js';
 import { store, MINUTES } from './data/cache.js';
 import { getComments, addComment, ISSUE_KEY, PROJECT_KEY } from './data/jira.js';
@@ -26,6 +26,7 @@ export { summarise };
 
 export const VIEW_TTL_MS = 15 * 60 * 1000;
 const viewKey = (pk, accountId) => `space:${pk}:${accountId}`;
+const mineKey = (accountId) => `mine:${accountId}`;
 const bridgeKey = (from, to) => `bridge:${from}__${to}`;
 
 export function checkKey(key) { if (!ISSUE_KEY.test(key)) throw new Error('Give a work item key, for example PAY-142.'); return key; }
@@ -33,7 +34,11 @@ export function checkProject(pk) { if (!PROJECT_KEY.test(pk)) throw new Error('G
 
 /** A fresh Teamwork Graph enricher per request, as the user, with no shared cache. */
 const enricher = (cloudId) => twgEnricher({ cloudId });
-const merge = (notes, twg) => [...new Set([...notes, ...(twg?.notes ?? [])])];
+const merge = (notes, twg) => {
+  const all = [...new Set([...notes, ...(twg?.notes ?? [])])];
+  // Teams from the Team field make "each space stands in for a team" untrue.
+  return all.includes(TEAM_FIELD_NOTE) ? all.filter((n) => n !== TEAMS_SKIPPED) : all;
+};
 const bridgeSummary = (b) => ({ from: b.from, to: b.to, status: b.status, openedAt: b.openedAt, connectedAt: b.connectedAt ?? null });
 
 /** Work item panel: live, small scope, as the user. */
@@ -71,11 +76,34 @@ export async function spaceView({ projectKey, cloudId, accountId = null, force =
     const kept = await kv.get(key);
     if (kept && nowMs - Date.parse(kept.computedAt) < VIEW_TTL_MS) return { ...kept, cached: true, bridges: await bridgesFor(kept, kv) };
   }
-  const jql = `project = ${projectKey} AND issueLinkType is not EMPTY AND statusCategory != Done ORDER BY duedate ASC`;
-  const { snapshot, notes, stats } = await collect({ client, jql, twg, budget });
-  const view = summarise(snapshot, analyse(snapshot), merge(notes, twg), { stats, source: 'live', computedAt: new Date(nowMs).toISOString(), trend: congruenceTrend(snapshot, { now: new Date(nowMs).toISOString() }) });
+  // Only the site's dependency and relates link types (not clones or duplicates), soonest first.
+  const jql = (site) => `project = ${projectKey} AND ${site.linkClause} AND statusCategory != Done ORDER BY duedate ASC, updated DESC`;
+  const view = await computeView({ client, jql, twg, budget, nowMs });
   if (key) await kv.set(key, view, MINUTES(15)).catch(() => {});
   return { ...view, cached: false, bridges: await bridgesFor(view, kv) };
+}
+
+/**
+ * "My work": the dependencies of the viewer's own open work items, in every space they can see.
+ * As the viewer (currentUser() is whoever asks), kept 15 minutes for that viewer only.
+ */
+export async function myView({ cloudId, accountId = null, force = false },
+  { client = forgeClient('user'), kv = store, twg = enricher(cloudId), budget = BUDGETS.page, nowMs = Date.now() } = {}) {
+  const key = accountId ? mineKey(accountId) : null;
+  if (key && !force) {
+    const kept = await kv.get(key);
+    if (kept && nowMs - Date.parse(kept.computedAt) < VIEW_TTL_MS) return { ...kept, cached: true, bridges: await bridgesFor(kept, kv) };
+  }
+  const jql = (site) => `assignee = currentUser() AND ${site.linkClause} AND statusCategory != Done ORDER BY duedate ASC, updated DESC`;
+  const view = { ...(await computeView({ client, jql, twg, budget, nowMs })), scope: 'mine' };
+  if (key) await kv.set(key, view, MINUTES(15)).catch(() => {});
+  return { ...view, cached: false, bridges: await bridgesFor(view, kv) };
+}
+
+async function computeView({ client, jql, twg, budget, nowMs }) {
+  const { snapshot, notes, stats } = await collect({ client, jql, twg, budget });
+  const now = new Date(nowMs).toISOString();
+  return summarise(snapshot, analyse(snapshot), merge(notes, twg), { stats, source: 'live', computedAt: now, trend: congruenceTrend(snapshot, { now }) });
 }
 
 /** Open a bridge as the user and keep its record for the follow-up loop. */

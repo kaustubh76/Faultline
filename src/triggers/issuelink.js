@@ -9,7 +9,7 @@
 import { forgeClient } from '../data/client.js';
 import { collect, BUDGETS } from '../data/collect.js';
 import { analyse } from '../engine/faultline.js';
-import { addComment } from '../data/jira.js';
+import { addComment, classifyLink } from '../data/jira.js';
 import { store, DAYS } from '../data/cache.js';
 import { situation } from '../bridge.js';
 import { payloadShape } from '../probe-backend.js';
@@ -41,6 +41,9 @@ export async function handleLink(event, { client = forgeClient('app'), kv = stor
   const src = String(link.sourceIssueId ?? '');
   const dst = String(link.destinationIssueId ?? '');
   if (!/^\d+$/.test(src) || !/^\d+$/.test(dst)) return { skipped: 'no work item ids' };
+  // Clones, duplicates, incidents: not a dependency, so nothing to read or say.
+  const type = link.issueLinkType;
+  if (type && typeof type === 'object' && classifyLink(type).kind === 'ignore') return { skipped: 'not a dependency' };
   const seen = `link:${link.id ?? `${src}-${dst}`}`;
   if (await kv.get(seen)) return { skipped: 'already handled' };
   await kv.set(seen, true, DAYS(7)).catch(() => {});
@@ -50,7 +53,7 @@ export async function handleLink(event, { client = forgeClient('app'), kv = stor
   const [a, b] = [keyOf(src), keyOf(dst)];
   // The new link itself, in whichever direction Jira reports it (linksOf knows which side blocks).
   const fresh = snapshot.links.find((l) => (l.from === a && l.to === b) || (l.from === b && l.to === a));
-  if (!fresh) return { skipped: 'link not found (deleted already?)' };
+  if (!fresh) return { skipped: 'not a dependency, or deleted already' };
   const verdict = newLinkFault(analyse(snapshot, now ? { now: new Date(now).toISOString() } : {}), fresh);
   if (!verdict.comment) return { verdict: verdict.reason, link: fresh };
   await addComment(client, verdict.fault.to, linkComment(verdict.fault));
