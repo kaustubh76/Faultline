@@ -19,6 +19,9 @@ Dependency apps draw *what blocks what*. Faultline lays a second map on top, *wh
 | `src/space-page/` + `static/space-page/` | Custom UI space page: two-layer map, fault lines, bridges, Ask the Broker (opens Rovo Chat), sample-org mode |
 | `src/frontend/issue-panel.jsx` | UI Kit work item panel with bridge status |
 | `src/actions/` | Rovo actions shared by the Broker agent and the MCP tools, one function each; `dataset: "sample"` answers from the sample org |
+| `src/window.js` | Sprint, backlog and epic views for `find-fault-lines` (inputs `sprint: current / next / backlog` and `epic: <key>`): the JQL for each view, plus what each answer adds: when each sprint or the epic ends, days left, and which blockers land after that or are already overdue |
+| `web/`, `demo/` | The public site: the same engine and actions on live Jira through an API token (Vercel functions), the Broker on Gemini with the same three tools, and opening a bridge behind a passcode |
+| `seed/mobl-refresh.mjs` | Makes the demo site's MOBL space current: teams, Baltimore board, sprints, release and dates. Dry run by default; `--apply` saves a backup first; `--restore` undoes it |
 | `skills/faultline/SKILL.md` | Open-source skill for Claude Code, Cursor and other agents |
 | `scripts/setup.sh`, `scripts/inspect-site.mjs`, `seed/seed.mjs` | Demo-site setup, read-only site check, scenario seeding |
 | `test/` | Unit tests (`npm test`) including a mock Jira REST server for end-to-end seed, collect, trigger, service and bridge tests; `test/ui` drives the real space-page bundle and the demo in headless Chrome |
@@ -32,7 +35,7 @@ Live (9 Dec): registered, `forge lint` clean apart from the `app.rovo` warning, 
 1. Install with the installation link, on Jira, on a **test** site, as an **org admin** (the Teamwork Graph team scopes need one).
 2. Open a **software** space and pick the **Faultline** tab in the row of tabs at the top of the space (it may sit under **More**). Choose **Sample org** to see the full experience at once on labelled sample data; **This space** analyses your own linked work items.
 3. On a work item with "blocks" links, click the **Faultline** icon button under the work item's title: the panel opens above Activity (you need permission to edit the work item).
-4. Rovo (sites with Rovo only): chat with **Faultline Broker**, or press **Ask the Broker** on a fault line. Ask about "the sample org" to use the sample data.
+4. Rovo (sites with Rovo only): chat with **Faultline Broker**, or press **Ask the Broker** on a fault line. Ask about "the sample org" to use the sample data. Ask "Which dependencies could derail the current sprint?", "What in the backlog depends on another team?" or "Is anything overdue that blocks the epic <key>?" for the sprint, backlog and epic views.
 5. MCP (optional): Atlassian Administration > Apps > Sites > your site > Connected apps > Faultline > turn tools on; then add `https://mcp.atlassian.com/forge/<app-uuid>` to Claude Code and copy `skills/faultline`.
 
 ## Run it
@@ -69,7 +72,7 @@ node test/ui/run.mjs --demo-url https://faultline-demo-gamma.vercel.app   # the 
 
 `test:ui` needs Google Chrome or Chromium installed (set `CHROME=/path/to/chrome` if it isn't found). It uses no npm packages beyond esbuild: it drives Chrome over the DevTools protocol with Node's built-in WebSocket.
 
-The public demo is https://faultline-demo-gamma.vercel.app. It carries `noindex` until the submission. Its Vercel project is not connected to Git on purpose: a push never redeploys it, only `npm run demo:deploy` does (the first time, `vercel link --yes --scope <team> --project faultline-demo --cwd demo/dist`).
+The public demo is https://faultline-demo-gamma.vercel.app. It carries `noindex` until the submission. When `.env` has `JIRA_EMAIL`, `JIRA_API_TOKEN` and `JIRA_BASE_URL` (copied to Vercel with `npm run web:env`, which never prints a value), it reads the demo site's spaces (`FAULTLINE_SPACES`) live. "Open a bridge" there needs the site's passcode (`FAULTLINE_WRITE_PASSCODE`). Its Vercel project is not connected to Git on purpose: a push never redeploys it, only `npm run demo:deploy` does (the first time, `vercel link --yes --scope <team> --project faultline-demo --cwd demo/dist`).
 
 Every page shows "Build <hash>" in its footer: a hash of the bundle, so you can tell a fresh deploy from a cached page. When something fails in Jira, `forge logs -e development` has a `FAULTLINE_ERROR` line (a resolver failed) or a `FAULTLINE_CLIENT_ERROR` line (the page itself failed), with ids and emails scrubbed.
 
@@ -84,11 +87,24 @@ A provisioned demo site's sample comments are written by an app account, so Faul
 
 `test/cast.test.js` runs the same script against the mock Jira and checks the story with the real engine.
 
+### The MOBL demo space (current sprints and dates)
+
+A provisioned site's MOBL ("Mobile Dev") space has sprints and due dates from 2023–2024, and its "MOBL Baltimore" board matches no work item. On it, every deadline is long past and every risk is high. `seed/mobl-refresh.mjs` makes it a current space. It splits the work between three Atlassian teams (Vault on the Baltimore board, Orbit and Nova on Cowboys), puts Baltimore's work into a current sprint, gives the epics start and due dates around today, and moves stale due dates to the end of their sprint. Dates are offsets from today, so a re-run months later is current again.
+
+```bash
+node seed/mobl-refresh.mjs                 # dry run: every change, old -> new, plus the sprint and release steps
+node seed/mobl-refresh.mjs --apply         # saves seed/backups/mobl-<time>.json, then writes and reads every change back
+node seed/mobl-refresh.mjs --restore seed/backups/<file> [--apply]
+```
+
+The sprint and release steps (create and start the Baltimore sprints, move the Cowboys sprints, date Version 1.0) are printed for the Atlassian MCP connector (`manageJiraSprint`, `manageJiraProjectVersion`). Jira refuses Due date and Start date unless they are on MOBL's edit screen. The script lists any field it had to skip, so add those fields to the screen and run it again.
+
 ### Coding agents (MCP bonus)
 
 1. Atlassian Administration > Apps > Sites > your site > Connected apps > Faultline: turn its tools on (off by default).
-2. `claude mcp add --transport http faultline https://mcp.atlassian.com/forge/<app-uuid>` (the UUID after `ari:cloud:ecosystem::app/` in `manifest.yml`).
-3. Copy `skills/faultline/` into `~/.claude/skills/` (or your agent's skills folder). The open-source `SKILL.md` tells the agent to call `who-to-talk-to` before changing code for a work item.
+2. `claude mcp add --transport http faultline https://mcp.atlassian.com/forge/<app-uuid>` (the UUID after `ari:cloud:ecosystem::app/` in `manifest.yml`). The server is added to the folder you run this in.
+3. Sign in from that same folder: start `claude`, type `/mcp`, choose `faultline`, then **Authenticate**, and approve in the browser. `claude mcp list` must then show `faultline … ✔ Connected`. Until then it shows "Needs authentication".
+4. Copy `skills/faultline/` into `~/.claude/skills/` (or your agent's skills folder). The open-source `SKILL.md` tells the agent to call `who-to-talk-to` before changing code for a work item.
 
 ## Platform checks
 
