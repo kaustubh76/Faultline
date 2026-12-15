@@ -15,6 +15,7 @@ import { withTimeout } from './timeout.js';
 
 export const TEAMS_SKIPPED = "Atlassian Teams aren't available to Faultline on this site, so each space stands in for a team."; // same text as twg.js TEAMS_NOTE
 const TWG_MS = 5000; // one graph lookup, however many pages and retries it needs
+const EGO_PARALLEL = 4; // owner searches in flight at once (comment threads go 8 at a time)
 export const TEAM_FIELD_NOTE = 'Teams come from the Team field where it is set, and from the space elsewhere.';
 
 export const BUDGETS = {
@@ -95,12 +96,17 @@ export async function collect({ client, jql, twg = null, budget = BUDGETS.panel,
   // 4. Talk map: every thread the owners touched recently, not just the ones in scope.
   const threads = new Map(); // key -> assignee
   for (const w of workItems) threads.set(w.key, w.assignee);
+  // Four owners at a time: each search is one Jira round trip, and far from the site those add up.
+  // Results are merged in owner order, so the talk map doesn't depend on which answer came first.
   let ownersScanned = 0;
-  for (const id of owners.slice(0, budget.people)) {
+  const scan = owners.slice(0, budget.people);
+  for (let i = 0; i < scan.length; i += EGO_PARALLEL) {
     if (timeLeft() < 4000) { notes.push(`Time budget reached: talk map covers ${ownersScanned} of ${owners.length} owners.`); break; }
-    const ego = await searchIssues(client, egoJql(id), budget.egoPerPerson).catch((e) => { notes.push(`Couldn't read one owner's recent work (${e.message}).`); return []; });
-    for (const it of ego) if (!threads.has(it.key)) { threads.set(it.key, it.fields.assignee?.accountId ?? null); stats.egoIssues++; }
-    ownersScanned++;
+    const batch = scan.slice(i, i + EGO_PARALLEL);
+    const found = await Promise.all(batch.map((id) => searchIssues(client, egoJql(id), budget.egoPerPerson)
+      .catch((e) => { notes.push(`Couldn't read one owner's recent work (${e.message}).`); return []; })));
+    for (const ego of found) for (const it of ego) if (!threads.has(it.key)) { threads.set(it.key, it.fields.assignee?.accountId ?? null); stats.egoIssues++; }
+    ownersScanned += batch.length;
   }
   if (owners.length > budget.people) notes.push(`Talk map covers the first ${budget.people} of ${owners.length} owners.`);
 

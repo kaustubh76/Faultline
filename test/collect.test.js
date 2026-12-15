@@ -52,9 +52,39 @@ test('collect: stops before a deadline and reports partial data', async () => {
   try {
     let t = 0;
     const clock = () => (t += 1000); // every call to now() advances one second
-    const { notes } = await collect({ client: jira.admin, jql: 'issueLinkType is not EMPTY', budget: { ...BUDGETS.page, ms: 12000 }, now: clock });
+    // Owner searches go four at a time and comment threads eight at a time, so collect reads the
+    // clock once per batch: a 6 s budget runs out part-way through.
+    const { notes } = await collect({ client: jira.admin, jql: 'issueLinkType is not EMPTY', budget: { ...BUDGETS.page, ms: 6000 }, now: clock });
     assert.ok(notes.some((n) => /Time budget reached/.test(n)), notes.join(' | '));
   } finally {
     jira.server.close();
   }
 });
+
+test('collect: owner searches run four at a time, and the talk map does not depend on which answer comes first', async () => {
+  const jira = await seededJira();
+  try {
+    let inFlight = 0;
+    let most = 0;
+    let seq = 0;
+    const base = jira.admin;
+    const client = {
+      get: base.get,
+      post: async (path, body) => {
+        const ego = /^\(assignee = /.test(body?.jql ?? '');
+        // Within each batch the first search answers last, so completion order is reversed.
+        if (ego) { inFlight++; most = Math.max(most, inFlight); await new Promise((r) => setTimeout(r, 70 - (seq++ % 4) * 20)); }
+        try { return await base.post(path, body); } finally { if (ego) inFlight--; }
+      },
+    };
+    const parallel = await collect({ client, jql: 'issueLinkType is not EMPTY', budget: BUDGETS.page });
+    assert.equal(most, 4, 'four owner searches in flight at once');
+    const plain = await collect({ client: base, jql: 'issueLinkType is not EMPTY', budget: BUDGETS.page });
+    const pairs = (snap) => snap.interactions.map((i) => `${i.a}|${i.b}|${i.channel}`);
+    assert.deepEqual(pairs(parallel.snapshot), pairs(plain.snapshot), 'same interactions, in the same order');
+    assert.equal(parallel.stats.egoIssues, plain.stats.egoIssues);
+  } finally {
+    jira.server.close();
+  }
+});
+
