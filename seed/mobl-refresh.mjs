@@ -178,7 +178,10 @@ export function planChanges(state, { today, me }) {
   return { changes, skipped };
 }
 
-/** The sprint and release steps, done through the Atlassian MCP connector (printed, not run here). */
+/**
+ * The sprint and release steps, done through the Atlassian MCP connector (printed, not run here).
+ * A step that is already done reads "ok: ...", so a re-run after the refresh reads clean.
+ */
 export function connectorSteps(state, { today }) {
   const iso = (n, end) => `${day(today, n)}T${end ? '18:00' : '09:00'}:00.000+0530`;
   const steps = [];
@@ -188,13 +191,24 @@ export function connectorSteps(state, { today }) {
       ? `ok: ${s.name} exists (id ${state.sprintIds[s.name]})`
       : `manageJiraSprint create boardId ${BOARDS.baltimore} name "${s.name}" ${iso(s.from)} .. ${iso(s.to, true)} goal "${s.goal}"`);
   }
-  steps.push(`manageJiraSprint start ${SPRINTS.current.name} (after the work items move in)`);
+  const current = state.sprints.find((x) => x.name === SPRINTS.current.name && x.state !== 'closed');
+  steps.push(current?.state === 'active'
+    ? `ok: ${SPRINTS.current.name} is active`
+    : `manageJiraSprint start ${SPRINTS.current.name} (after the work items move in)`);
   for (const k of ['cowboysCurrent', 'cowboysNext']) {
     const s = SPRINTS[k];
     const was = state.sprints.find((x) => x.id === s.id);
-    steps.push(`manageJiraSprint update sprintId ${s.id} "${s.name}" ${was?.startDate?.slice(0, 10) ?? '-'}..${was?.endDate?.slice(0, 10) ?? '-'} -> ${iso(s.from)} .. ${iso(s.to, true)}`);
+    const from = was?.startDate?.slice(0, 10) ?? '-';
+    const to = was?.endDate?.slice(0, 10) ?? '-';
+    steps.push(from === day(today, s.from) && to === day(today, s.to)
+      ? `ok: ${s.name} runs ${from}..${to}`
+      : `manageJiraSprint update sprintId ${s.id} "${s.name}" ${from}..${to} -> ${iso(s.from)} .. ${iso(s.to, true)}`);
   }
-  if (state.version) steps.push(`manageJiraProjectVersion update ${state.version.name} (id ${state.version.id}) ${state.version.startDate ?? '-'}..${state.version.releaseDate ?? '-'} -> ${day(today, VERSION_DATES.from)} .. ${day(today, VERSION_DATES.to)}`);
+  const v = state.version;
+  const [vFrom, vTo] = [day(today, VERSION_DATES.from), day(today, VERSION_DATES.to)];
+  if (v) steps.push(v.startDate === vFrom && v.releaseDate === vTo
+    ? `ok: ${v.name} runs ${vFrom}..${vTo}`
+    : `manageJiraProjectVersion update ${v.name} (id ${v.id}) ${v.startDate ?? '-'}..${v.releaseDate ?? '-'} -> ${vFrom} .. ${vTo}`);
   return steps;
 }
 

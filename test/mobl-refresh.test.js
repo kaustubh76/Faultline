@@ -122,6 +122,21 @@ test('mobl refresh: the sprint and release steps for the Atlassian connector', (
   assert.match(steps.join('\n'), /update sprintId 1 "MOBL Sprint 1" 2024-04-01..2024-04-30 -> 2026-12-09/);
   assert.match(steps.join('\n'), /Version 1.0 \(id 10\) 2025-11-17..2025-12-05 -> 2026-12-01 .. 2027-01-15/);
   assert.equal(SPRINTS.current.to - SPRINTS.current.from, 13, 'a two-week sprint');
+  assert.match(steps.join('\n'), /manageJiraSprint start Baltimore Sprint 24/);
+
+  // After the refresh: every step reads "ok", nothing is asked twice.
+  const done = state([]);
+  done.sprints = [
+    { id: 5206, name: 'Baltimore Sprint 24', state: 'active', startDate: '2026-12-09T03:30:00.000Z', endDate: '2026-12-22T12:30:00.000Z' },
+    { id: 5207, name: 'Baltimore Sprint 25', state: 'future', startDate: '2026-12-23T03:30:00.000Z', endDate: '2027-01-05T12:30:00.000Z' },
+    { ...sprint1, startDate: '2026-12-09T03:30:00.000Z', endDate: '2026-12-22T12:30:00.000Z' },
+    { ...sprint2, startDate: '2026-12-23T03:30:00.000Z', endDate: '2027-01-05T12:30:00.000Z' },
+  ];
+  done.sprintIds = { ...done.sprintIds, 'Baltimore Sprint 24': 5206, 'Baltimore Sprint 25': 5207 };
+  done.version = { ...done.version, startDate: '2026-12-01', releaseDate: '2027-01-15' };
+  const again = connectorSteps(done, { today: TODAY });
+  assert.ok(again.every((s) => s.startsWith('ok: ')), again.join('\n'));
+  assert.match(again.join('\n'), /ok: Baltimore Sprint 24 is active/);
 });
 
 test('mobl refresh: every write is read back; 429 waits; notifications are retried on when refused', async () => {
