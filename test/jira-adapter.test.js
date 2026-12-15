@@ -85,6 +85,17 @@ test('bridge comment mentions both owners and the broker, never an agent', () =>
   assert.match(JSON.stringify(doc), /Priya has worked with both sides/);
 });
 
+test('bridge comment: each side states the dependency its own way round', () => {
+  const peopleById = new Map([['a', { id: 'a', name: 'Arjun', kind: 'human' }], ['b', { id: 'b', name: 'Mei', kind: 'human' }]]);
+  const fault = { from: 'IDN-77', to: 'PAY-142', a: 'a', b: 'b', state: 'gap' };
+  const first = (doc) => doc.content[0].content.map((n) => n.text).join('');
+  const onBlocker = first(bridgeComment({ fault, peopleById, otherKey: 'PAY-142' }));
+  const onBlocked = first(bridgeComment({ fault, peopleById, otherKey: 'IDN-77' }));
+  assert.ok(onBlocker.startsWith('Faultline: PAY-142 depends on this work.'), onBlocker);
+  assert.ok(onBlocked.startsWith('Faultline: this work depends on IDN-77.'), onBlocked);
+  for (const t of [onBlocker, onBlocked]) assert.ok(isFaultlineComment({ body: { content: [{ content: [{ type: 'text', text: t }] }] } }), 'still recognised as Faultline\'s own');
+});
+
 test("Faultline's own comments and app authors are not evidence that people talk", () => {
   const p = (...content) => ({ type: 'doc', content: [{ type: 'paragraph', content }] });
   const text = (t) => ({ type: 'text', text: t });

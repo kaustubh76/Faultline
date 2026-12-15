@@ -3,7 +3,9 @@
  *
  * Inside Jira, Faultline keeps one KVS record per bridge. The public site has no KVS, and a
  * second database would drift from Jira. But a bridge IS two comments: Faultline's bridge comment
- * on each work item, which starts "Faultline: this work depends on <other key>." So:
+ * on each work item: "Faultline: this work depends on <blocker>." on the blocked item and
+ * "Faultline: <blocked> depends on this work." on the blocker (before 15 Dec, both sides used the
+ * first form). So:
  *  - get('bridge:A__B') finds those comments, rebuilds the record (opened when, by which comments,
  *    the two owners) and works out its state with the same rule the hourly job uses
  *    (evaluateBridge): open, connected once the owners talk, stale after 7 days;
@@ -21,8 +23,11 @@ const ms = (at) => { const t = Date.parse(at); return Number.isNaN(t) ? 0 : t; }
 const firstParagraph = (c) => (c?.body?.content?.[0]?.content ?? [])
   .filter((n) => n.type === 'text').map((n) => n.text).join('');
 
-/** Faultline's bridge comment on one side names the other side first. */
-export const isBridgeComment = (c, otherKey) => firstParagraph(c).startsWith(`Faultline: this work depends on ${otherKey}.`);
+/** Faultline's bridge comment on one side, naming the other side either way round. */
+export const isBridgeComment = (c, otherKey) => {
+  const first = firstParagraph(c);
+  return first.startsWith(`Faultline: this work depends on ${otherKey}.`) || first.startsWith(`Faultline: ${otherKey} depends on this work.`);
+};
 const isNudge = (c) => isFaultlineComment(c) && /suggested you connect|a reminder that/.test(JSON.stringify(c?.body ?? ''));
 
 async function humanAssignee(client, key) {

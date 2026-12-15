@@ -26,7 +26,12 @@ export function bridgeComment({ fault, peopleById, otherKey, due }) {
   for (const p of [a, b, bridge, steward]) {
     if (p && p.kind !== 'agent' && !who.some((x) => x.id === p.id)) who.push(p);
   }
-  const line = [text('Faultline: this work depends on '), text(otherKey), text('. ')];
+  // Each side reads the dependency its own way: the blocked item depends on the blocker, and the
+  // blocker has the other item depending on it.
+  const isBlocker = fault.to != null && otherKey === fault.to;
+  const line = isBlocker
+    ? [text('Faultline: '), text(otherKey), text(' depends on this work. ')]
+    : [text('Faultline: this work depends on '), text(otherKey), text('. ')];
   line.push(text(situation(fault.state)));
   // Where the date comes from, when it isn't a plain due date: "Deadline: Sprint 12 ends 2026-12-18 (APP-1)."
   if (due && (fault.dueKind === 'sprint' || fault.dueKind === 'release')) line.push(text(`Deadline: ${deadlineText({ ...fault, due })}. `));

@@ -172,6 +172,12 @@ test('bridges: passcode-gated, posted to Jira, read back from Jira, then Connect
     assert.equal(nComments(), before + 2, 'one comment on each work item');
     const posted = site.jira.state.comments.get(ledger).at(-1);
     assert.ok(isBridgeComment(posted, tokens), 'the comment is recognised as the bridge');
+    const onBlocker = site.jira.state.comments.get(tokens).at(-1);
+    const firstLine = onBlocker.body.content[0].content.filter((n) => n.type === 'text').map((n) => n.text).join('');
+    assert.ok(firstLine.startsWith(`Faultline: ${ledger} depends on this work.`), `the blocker side reads the right way round: ${firstLine}`);
+    assert.ok(isBridgeComment(onBlocker, ledger));
+    const oldForm = { body: { content: [{ content: [{ type: 'text', text: `Faultline: this work depends on ${ledger}. ` }] }] } };
+    assert.ok(isBridgeComment(oldForm, ledger), 'bridges posted in the earlier wording still count');
 
     const again = await api.bridge({ from: tokens, to: ledger, passcode: PASS });
     assert.equal(again.body.already, true, 'read back from Jira: never posted twice');
