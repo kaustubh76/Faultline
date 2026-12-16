@@ -36,7 +36,7 @@ Live (9 Dec): registered, `forge lint` clean apart from the `app.rovo` warning, 
 2. Open a **software** space and pick the **Faultline** tab in the row of tabs at the top of the space (it may sit under **More**). Choose **Sample org** to see the full experience at once on labelled sample data; **This space** analyses your own linked work items.
 3. On a work item with "blocks" links, click the **Faultline** icon button under the work item's title: the panel opens above Activity (you need permission to edit the work item).
 4. Rovo (sites with Rovo only): chat with **Faultline Broker**, or press **Ask the Broker** on a fault line. Ask about "the sample org" to use the sample data. Ask "Which dependencies could derail the current sprint?", "What in the backlog depends on another team?" or "Is anything overdue that blocks the epic <key>?" for the sprint, backlog and epic views.
-5. MCP (optional): Atlassian Administration > Apps > Sites > your site > Connected apps > Faultline > turn tools on; then add `https://mcp.atlassian.com/forge/<app-uuid>` to Claude Code and copy `skills/faultline`.
+5. MCP (optional): Atlassian Administration > Apps > Sites > your site > Connected apps > Faultline > **Details** tab > **Tools** > **Enable tools**. Then add `https://mcp.atlassian.com/forge/<app-uuid>` to Claude Code, sign in with `claude mcp login faultline`, and copy `skills/faultline`.
 
 ## Run it
 
@@ -101,10 +101,12 @@ The sprint and release steps (create and start the Baltimore sprints, move the C
 
 ### Coding agents (MCP bonus)
 
-1. Atlassian Administration > Apps > Sites > your site > Connected apps > Faultline: turn its tools on (off by default).
+1. Atlassian Administration > Apps > Sites > your site > Connected apps > Faultline > **Details** tab: at the bottom, under **Tools**, "Expose tools to MCP-compatible apps" is Disabled by default. Click **Enable tools**. Until then, the sign-in screen's **Site** picker is empty and **Accept** stays disabled.
 2. `claude mcp add --transport http faultline https://mcp.atlassian.com/forge/<app-uuid>` (the UUID after `ari:cloud:ecosystem::app/` in `manifest.yml`). The server is added to the folder you run this in.
-3. Sign in from that same folder: start `claude`, type `/mcp`, choose `faultline`, then **Authenticate**, and approve in the browser. `claude mcp list` must then show `faultline … ✔ Connected`. Until then it shows "Needs authentication".
+3. Sign in from that same folder: `claude mcp login faultline` (or, inside `claude`, `/mcp` → `faultline` → **Authenticate**), and approve in the browser. Then `claude mcp list` must show the line that starts with `faultline:` as `✔ Connected`. Until then it shows "Needs authentication". A `claude.ai Atlassian` line is Atlassian's own MCP server, which doesn't carry Faultline's tools.
 4. Copy `skills/faultline/` into `~/.claude/skills/` (or your agent's skills folder). The open-source `SKILL.md` tells the agent to call `who-to-talk-to` before changing code for a work item.
+
+On a development install, the tools carry the environment in their names: `find-fault-lines_development`, `check-coordination_development` and `who-to-talk-to_development`. Claude Code finds them under the server as `mcp__faultline__…`.
 
 ## Platform checks
 
