@@ -78,6 +78,10 @@ test('a dry run with no seed/cast.json says so, at the start and the end', async
   assert.ok(out.stdout.trimEnd().endsWith(banner), 'the last thing it says');
 });
 
+test('check refuses --dry-run: it is only useful signed in for real', async () => {
+  await assert.rejects(run('node', ['seed/cast.mjs', 'check', '--dry-run']), /check never writes anything\. Run "npm run cast -- check" without --dry-run/);
+});
+
 test('cast check signs in all three accounts and writes nothing', async () => {
   const jira = await startMockJira();
   const cfgPath = path.join(os.tmpdir(), `faultline-cast-check-${process.pid}.json`);

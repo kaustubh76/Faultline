@@ -68,6 +68,11 @@ const args = process.argv.slice(2);
 const DRY = args.includes('--dry-run');
 const MODE = args.find((a) => !a.startsWith('--')) ?? 'seed';
 const CFG_PATH = process.env.FAULTLINE_CAST_CONFIG ?? new URL('./cast.json', import.meta.url);
+// check exists to sign in for real; a dry run of it would prove nothing, and once passed for a real check.
+if (MODE === 'check' && DRY) {
+  console.error('check never writes anything. Run "npm run cast -- check" without --dry-run, so it signs in for real.');
+  process.exit(1);
+}
 const ROLES = ['you', 'mei', 'priya'];
 const PERSONAS = { mei: 'Mei Chen', priya: 'Priya Nair' }; // the names the story and the video use
 // A dry run never calls Jira. Without seed/cast.json it runs on placeholder settings, and says so,
