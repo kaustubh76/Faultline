@@ -14,7 +14,7 @@
  * without Forge.
  */
 import { forgeClient } from './data/client.js';
-import { collect, BUDGETS, TEAMS_SKIPPED, TEAM_FIELD_NOTE } from './data/collect.js';
+import { collect, BUDGETS, TEAMS_SKIPPED, TEAM_FIELD_NOTE, NO_LINKED_TEAMS, SOME_LINKED_TEAMS } from './data/collect.js';
 import { twgEnricher } from './data/twg.js';
 import { store, MINUTES } from './data/cache.js';
 import { getComments, addComment, searchIssues, epicEnd, ISSUE_KEY, PROJECT_KEY } from './data/jira.js';
@@ -35,10 +35,12 @@ export function checkProject(pk) { if (!PROJECT_KEY.test(pk)) throw new Error('G
 
 /** A fresh Teamwork Graph enricher per request, as the user, with no shared cache. */
 const enricher = (cloudId) => twgEnricher({ cloudId });
-const merge = (notes, twg) => {
+export const merge = (notes, twg) => {
   const all = [...new Set([...notes, ...(twg?.notes ?? [])])];
-  // Teams from the Team field make "each space stands in for a team" untrue.
-  return all.includes(TEAM_FIELD_NOTE) ? all.filter((n) => n !== TEAMS_SKIPPED) : all;
+  // Teams from the Team field make "each space stands in for a team" untrue; a refusal later in the
+  // request (a person's teams) makes "no team is linked" a claim we can no longer make.
+  if (all.includes(TEAM_FIELD_NOTE)) return all.filter((n) => n !== TEAMS_SKIPPED);
+  return all.includes(TEAMS_SKIPPED) ? all.filter((n) => n !== NO_LINKED_TEAMS && n !== SOME_LINKED_TEAMS) : all;
 };
 const bridgeSummary = (b) => ({ from: b.from, to: b.to, status: b.status, openedAt: b.openedAt, connectedAt: b.connectedAt ?? null });
 

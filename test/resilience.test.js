@@ -89,3 +89,33 @@ test('collect: a Teams lookup that never answers cannot stall the page', async (
   assert.equal(result.notes.filter((n) => n === TEAMS_NOTE).length, 1);
   assert.equal(result.snapshot.links.length, 1);
 });
+
+test('collect: the answer says where teams came from when the graph links no team to the spaces (16 Dec)', async () => {
+  const { NO_LINKED_TEAMS, SOME_LINKED_TEAMS, TEAM_FIELD_NOTE } = await import('../src/data/collect.js');
+  const issue = (key, project, assignee, links = []) => ({
+    key,
+    fields: { summary: key, project: { id: project, key: project, name: project }, assignee: { accountId: assignee, displayName: assignee, accountType: 'atlassian' }, issuelinks: links, status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } },
+  });
+  const a = issue('PAY-1', 'PAY', 'acc-a', [{ type: { name: 'Blocks', inward: 'is blocked by', outward: 'blocks' }, inwardIssue: { key: 'IDN-1' } }]);
+  const b = issue('IDN-1', 'IDN', 'acc-b');
+  const client = {
+    post: async (_p, body) => ({ issues: /key in/.test(body.jql) ? [b] : /assignee/.test(body.jql) ? [] : [a], isLast: true }),
+    get: async () => ({ comments: [] }),
+  };
+  const graph = (linked) => ({ notes: [], teamForSpace: async (p) => linked[p.key] ?? null, forPerson: async () => ({ teams: [], interactions: [] }) });
+  const run = async (twg) => (await collect({ client, jql: 'key = PAY-1', twg, budget: BUDGETS.panel })).notes;
+
+  assert.deepEqual(await run(graph({})), [NO_LINKED_TEAMS], 'the graph answered and linked none');
+  assert.deepEqual(await run(graph({ PAY: { id: 'ari:team/1', name: 'Payments' } })), [SOME_LINKED_TEAMS]);
+  assert.deepEqual(await run(graph({ PAY: { id: 'ari:team/1', name: 'Payments' }, IDN: { id: 'ari:team/2', name: 'Identity' } })), [], 'every space has its team: nothing to explain');
+  assert.deepEqual(await run(null), [], 'no graph in this context (the app, tests): no claim about it');
+  assert.ok(!(await run(graph({}))).includes(TEAM_FIELD_NOTE));
+});
+
+test('notes: a later "Teams aren\'t available" retracts "no team is linked"; the Team field retracts both', async () => {
+  const { merge } = await import('../src/service.js');
+  const { NO_LINKED_TEAMS, TEAM_FIELD_NOTE, TEAMS_SKIPPED } = await import('../src/data/collect.js');
+  assert.deepEqual(merge([NO_LINKED_TEAMS], { notes: [TEAMS_NOTE] }), [TEAMS_SKIPPED]);
+  assert.deepEqual(merge([NO_LINKED_TEAMS], { notes: [] }), [NO_LINKED_TEAMS]);
+  assert.deepEqual(merge([TEAM_FIELD_NOTE], { notes: [TEAMS_NOTE] }), [TEAM_FIELD_NOTE]);
+});

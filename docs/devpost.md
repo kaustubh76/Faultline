@@ -163,7 +163,17 @@ agent.
 
 ### Best Teamwork Graph integration
 
-Faultline asks the Teamwork Graph which Atlassian Teams each owner belongs to, as the user (paging,
-retries, a 5 s timeout, never cached across people), so crossing a team boundary counts, not just
-crossing a space. On our demo site, the teams service answers 403. Faultline detects that once per
-request and falls back to the Jira Team field, then to spaces, and says so in the answer.
+Faultline reads Atlassian Teams from the Teamwork Graph as the person asking, with the curated
+`atlassianTeamsBySpace` and `atlassianUserInTeams` queries (paging, retries, a 5 s timeout, never cached
+across people). Teams shape two parts of the analysis:
+
+- **Which team a work item belongs to.** A space linked to an Atlassian Team takes that team, so two
+  spaces run by one team don't count as a cross-team dependency. A work item's Jira Team field takes
+  precedence. Where neither is set, the space stands in, and the answer says which source it used.
+- **Who can bridge or answer for a team.** Each owner's Atlassian Teams find bridge people inside a team,
+  name the accountable human for work an AI agent owns, and draw the map's "who talks" layer.
+
+When the graph refuses for the whole site (no access, the service down, a timeout), Faultline asks once
+per request, falls back, and says so. An error about one person skips that person only (16 Dec).
+**PENDING:** on our demo site the graph answers, but no Atlassian Team is linked to a space yet, so MOBL's
+story runs on the Team field. Re-measure after the cast before this line ships.

@@ -17,6 +17,9 @@ export const TEAMS_SKIPPED = "Atlassian Teams aren't available to Faultline on t
 const TWG_MS = 5000; // one graph lookup, however many pages and retries it needs
 const EGO_PARALLEL = 4; // owner searches in flight at once (comment threads go 8 at a time)
 export const TEAM_FIELD_NOTE = 'Teams come from the Team field where it is set, and from the space elsewhere.';
+/** The graph answered, but no Atlassian Team is linked to the spaces in view (16 Dec: DESIGN, ENGS). */
+export const NO_LINKED_TEAMS = 'No Atlassian Team is linked to these spaces, so each space stands in for a team.';
+export const SOME_LINKED_TEAMS = 'Teams come from the Atlassian Teams linked to a space, and from the space elsewhere.';
 
 export const BUDGETS = {
   panel: { seed: 20, people: 12, egoPerPerson: 12, threads: 90, ms: 18000 },
@@ -85,6 +88,11 @@ export async function collect({ client, jql, twg = null, budget = BUDGETS.panel,
   // Teams from the Jira Team field: one space can hold several teams.
   for (const w of workItems) if (w.teamSet && !teams.has(w.team)) teams.set(w.team, { id: w.team, name: w.teamName });
   if (workItems.some((w) => w.teamSet)) notes.push(TEAM_FIELD_NOTE);
+  // Where teams came from, when neither the Team field nor a refusal already says so: answers never
+  // leave a reader guessing why two spaces count as two teams.
+  else if (twg && !notes.includes(TEAMS_SKIPPED) && workItems.some((w) => w.team === w.project)) {
+    notes.push(workItems.some((w) => w.team !== w.project) ? SOME_LINKED_TEAMS : NO_LINKED_TEAMS);
+  }
 
   // 3. People: the owners of every work item in the work map.
   const people = new Map();
