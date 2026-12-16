@@ -283,6 +283,40 @@ test('chat: sprint, backlog and epic views, checked before JQL, on the demo spac
   }
 });
 
+test('not found: a missing work item or space is refused in plain words, never shown as fine', async () => {
+  const site = await castJira();
+  try {
+    const api = createApi({ env: { ...site.env, FAULTLINE_SPACES: 'NWGONE,NWPAY,NWIDN,NWPLT' } });
+    const item = await api.item({ key: 'NWPAY-999' });
+    assert.equal(item.status, 404, JSON.stringify(item.body));
+    assert.equal(item.body.error, "NWPAY-999 doesn't exist, or you can't see it.");
+
+    const gone = await api.space({ key: 'NWGONE' });
+    assert.equal(gone.status, 404, JSON.stringify(gone.body));
+    assert.equal(gone.body.error, "There's no space NWGONE, or you can't see it.");
+    assert.equal(gone.body.notFound, true);
+
+    const auto = await api.space({});
+    assert.equal(auto.status, 200, JSON.stringify(auto.body));
+    assert.equal(auto.body.live.space, 'NWPAY', 'a listed space that doesn\'t exist is skipped when none was asked for');
+
+    const seen = [];
+    const g = fakeGemini((n, body) => {
+      if (n === 1) return callTool('check_coordination', { issueKey: 'NWPAY-999' });
+      if (n === 2) { seen.push(body.contents.at(-1).parts[0].functionResponse.response.result); return callTool('find_fault_lines', { projectKey: 'NWGONE' }); }
+      seen.push(body.contents.at(-1).parts[0].functionResponse.response.result);
+      return say('Neither exists.');
+    });
+    const chat = createApi({ env: { ...site.env, FAULTLINE_SPACES: 'NWGONE,NWPAY,NWIDN,NWPLT', GEMINI_API_KEY: 'k' }, fetchImpl: g.fetchImpl, prompt: PROMPT });
+    const out = await chat.chat(ask('Check NWPAY-999 and the NWGONE space'), 'ip-nf');
+    assert.equal(out.status, 200, JSON.stringify(out.body));
+    assert.equal(seen[0].error, "NWPAY-999 doesn't exist, or you can't see it.", 'the Broker hears the refusal, not "no dependencies"');
+    assert.equal(seen[1].error, "There's no space NWGONE, or you can't see it.", 'not "congruence 100%"');
+  } finally {
+    site.close();
+  }
+});
+
 test('chat: sample dataset, allowlist errors go to the model, and no write tool exists', async () => {
   const site = await castJira();
   try {

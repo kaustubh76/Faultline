@@ -78,6 +78,8 @@ export function createApi({ env = process.env, fetchImpl = fetch, prompt = '', n
       return { status: 504, body: { error: 'Jira took too long to answer. Trying again usually works.', timeout: true } };
     }
     if (/^Give a /.test(e?.message ?? '')) return { status: 400, body: { error: e.message } };
+    // A work item, space or epic that doesn't exist (or that the demo account can't see): a plain refusal.
+    if (e?.notFound) return { status: 404, body: { error: e.message, notFound: true } };
     logLine('FAULTLINE_WEB_ERROR', { where, status: e?.status ?? null, message: scrub(e?.message ?? e) }, 'error');
     if (e?.status === 401) return { status: 502, body: { error: "Jira rejected the public site's credentials.", status: 401 } };
     if (e?.status) return { status: 502, body: { error: `Jira answered ${e.status}.`, status: e.status } };
@@ -104,7 +106,9 @@ export function createApi({ env = process.env, fetchImpl = fetch, prompt = '', n
           empty ??= body;
         } catch (e) {
           // A listed space that doesn't exist on the site (yet) is skipped when none was asked for.
-          if (asked || e?.status !== 400) throw e;
+          // spaceView says so with notFound (Jira's search returns no issues for a missing space);
+          // older sites refused the search with a 400.
+          if (asked || !(e?.notFound || e?.status === 400)) throw e;
           lastError = e;
         }
       }
@@ -125,7 +129,11 @@ export function createApi({ env = process.env, fetchImpl = fetch, prompt = '', n
         issueView({ key, cloudId: null }, deps(c)),
         c.get(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=${fields}`),
         getComments(c, key),
-      ]);
+      ]).catch((e) => {
+        // Jira answers 404 for a work item that doesn't exist or that the demo account can't see.
+        if (e?.notFound || e?.status === 404) refuse(404, `${key} doesn't exist, or you can't see it.`, { notFound: true });
+        throw e;
+      });
       const f = issue.fields ?? {};
       const summaryOf = new Map((f.issuelinks ?? []).flatMap((l) => [l.inwardIssue, l.outwardIssue]).filter(Boolean)
         .map((i) => [i.key, i.fields?.summary ?? null]));
