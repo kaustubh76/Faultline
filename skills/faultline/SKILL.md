@@ -20,7 +20,7 @@ is computed as you, so it only uses what you can see.
 2. Add the app's MCP endpoint to your agent. In Claude Code, in the folder you work in:
 
 ```bash
-claude mcp add --transport http faultline https://mcp.atlassian.com/forge/<faultline-app-uuid>
+claude mcp add --transport http faultline https://mcp.atlassian.com/forge/bc746c7d-ea02-4923-90db-b8e49ec83118
 ```
 
 3. Sign in from that same folder. Until you do, the server shows "Needs authentication" and its

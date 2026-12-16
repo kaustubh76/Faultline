@@ -86,6 +86,7 @@ for ((i = from; i <= to; i++)); do
 done
 
 [ "$to" -eq $((${#STEPS[@]} - 1)) ] || exit 0
+APP_UUID="$(sed -n 's/.*ari:cloud:ecosystem::app\/\([0-9a-f-]\{36\}\).*/\1/p' manifest.yml | head -1)"
 cat <<'MSG'
 
 Faultline is installed on your demo site.
@@ -95,7 +96,7 @@ Next:
        npm run inspect
   2. If it says EMPTY or PARTIAL, seed the Northwind Pay scenario: see seed/seed.mjs.
   3. Turn on MCP tools: Atlassian Administration > Apps > Sites > <site> > Connected apps > Faultline.
-  4. Claude Code: claude mcp add --transport http faultline https://mcp.atlassian.com/forge/<app-uuid>
-     and copy skills/faultline into ~/.claude/skills/.
-Any other Forge command: npm run forge -- <command>   (never a bare `forge`; it may be Foundry)
 MSG
+echo "  4. Claude Code: claude mcp add --transport http faultline https://mcp.atlassian.com/forge/${APP_UUID}"
+echo "     then claude mcp login faultline, and copy skills/faultline into ~/.claude/skills/."
+echo "Any other Forge command: npm run forge -- <command>   (never a bare \`forge\`; it may be Foundry)"

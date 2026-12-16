@@ -8,7 +8,6 @@
  * and every sample render fires a "faultline:sample" event for the demo's extra sections.
  */
 import { invoke, view, router, rovo, showFlag } from '@forge/bridge';
-import { maybeProbe } from './probe.js';
 import { renderMap, renderSpark, cellKey, cellInFocus } from '../ui/map.js';
 import { renderRow, renderHealedRow, renderCoveredRow } from '../ui/detail.js';
 import { esc, pct, ago, keyOf, inFocus, summaryText, OPEN_RISK, HIGH_RISK } from '../ui/format.js';
@@ -574,4 +573,4 @@ if (EMBED) document.querySelector('[data-mode="mine"]')?.setAttribute('hidden', 
 view.theme?.enable?.().catch(() => {});
 Promise.resolve().then(() => view.getContext?.()).then((c) => { spaceKey = c?.extension?.project?.key ?? null; }).catch(() => {});
 rovo.isEnabled().then((on) => { rovoOn = !!on; if (data) keepFocus(renderFaults); }).catch(() => {});
-load().then(maybeProbe); // the probe runs in development builds only
+load();

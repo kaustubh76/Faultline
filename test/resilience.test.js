@@ -89,10 +89,3 @@ test('collect: a Teams lookup that never answers cannot stall the page', async (
   assert.equal(result.notes.filter((n) => n === TEAMS_NOTE).length, 1);
   assert.equal(result.snapshot.links.length, 1);
 });
-
-test('the Day-1 probe line is scrubbed: no account ids from graph error texts (14 Dec)', async () => {
-  const { probeLine } = await import('../src/probe-backend.js');
-  const line = probeLine({ twg: { error: 'Semantic Error: Invalid ARI string: 712020:6289cdac-668c-4ce1-9d58-882713f9250a' }, user: 'ari:cloud:identity::user/5b10ac8d82e05b22cc7d4ef5' });
-  assert.match(line, /^FAULTLINE_PROBE /);
-  assert.doesNotMatch(line, /712020:6289|5b10ac8d82e05b22cc7d4ef5|ari:cloud:identity::user\//);
-});

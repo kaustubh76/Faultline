@@ -68,6 +68,16 @@ test('the coding-agent card points at this app', async () => {
   assert.match(MCP_COMMAND, new RegExp(`^claude mcp add --transport http faultline https://mcp\\.atlassian\\.com/forge/${APP_UUID}$`));
 });
 
+test('no placeholder ids anywhere a person or agent copies from: the real MCP URL instead', async () => {
+  const fs = await import('node:fs');
+  const { MCP_URL } = await import('../src/ui/agents.js');
+  const read = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  for (const f of ['skills/faultline/SKILL.md', 'README.md']) assert.ok(read(f).includes(MCP_URL), `${f} gives the real MCP URL`);
+  for (const f of ['skills/faultline/SKILL.md', 'README.md', 'scripts/setup.sh', 'assets/agent-prompt.md', 'static/space-page/index.html', 'manifest.yml']) {
+    assert.doesNotMatch(read(f), /<[\w-]*(uuid|app-id)[\w-]*>|forge\/<|your-app-id/i, `${f} has no placeholder app id`);
+  }
+});
+
 test('WP8 sparkline: a line and a dot, a readable label, no inline styles', async () => {
   const { renderSpark } = await import('../src/ui/map.js');
   const s = renderSpark([{ at: 'a', congruence: 0.26 }, { at: 'b', congruence: null }, { at: 'c', congruence: 0.575 }]);

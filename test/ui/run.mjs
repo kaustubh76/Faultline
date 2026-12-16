@@ -140,6 +140,8 @@ try {
     await b.waitFor('window.__calls.some((c) => c[0] === "flag" && /SKILL.md copied|Text selected/.test(c[1]))');
     const shown = await b.evaluate('!document.getElementById("skill-text").hidden');
     if (shown) ok((await b.evaluate('document.getElementById("skill-text").value')).startsWith('---\nname: faultline'), 'the skill text is there to copy');
+    const skill = await b.evaluate('document.getElementById("skill-text").value');
+    ok(skill.includes('https://mcp.atlassian.com/forge/') && !/<[\w-]*uuid[\w-]*>/.test(skill), 'the copied skill carries the real MCP URL, no placeholder');
   });
   await step('screenshot: real mode, 1280 px', async () => { await shot('real-1280.png'); });
   await step('real mode at 400 px fits the screen', async () => {

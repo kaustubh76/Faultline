@@ -10,23 +10,35 @@ import { spaceView, myView, epicView, itemSnapshot, openBridgeView, checkKey, ch
 import { viewFilter, hasFilter } from '../window.js';
 import { faultLinesAnswer, coordinationAnswer, consultAnswer } from './answers.js';
 import { isSample, sampleFaultLines, sampleCoordination, sampleConsult } from './sample.js';
-import { payloadShape } from '../probe-backend.js';
 import { scrub, logLine } from '../log.js';
 
 const upper = (x) => String(x ?? '').trim().toUpperCase();
 
-/** Wraps one action: errors become { error } (and a log line); Day-1 probe lines until the freeze. */
-const action = (name, fn) => async (payload = {}) => {
+/**
+ * A refusal answers a person's or agent's mistake in one sentence ("Give a …", "… doesn't exist,
+ * or you can't see it."). It is an answer, not a failure, so it isn't logged as an error.
+ */
+export const isRefusal = (e) => e?.notFound === true || /^Give a /.test(String(e?.message ?? ''));
+
+/**
+ * Wraps one action: anything thrown becomes { error }. One FAULTLINE_ACTION line per call (the
+ * action, how long it took, ok / refused / error, and whether Jira context came with it: no
+ * inputs, ids or names); real failures also log FAULTLINE_ERROR, scrubbed.
+ */
+export const action = (name, fn, { log = logLine } = {}) => async (payload = {}) => {
   const started = Date.now();
-  console.log(`FAULTLINE_PROBE_ACTION_START ${JSON.stringify(payloadShape(payload))}`); // Day-1 probe
+  const ctx = payload.context ?? {};
   let result;
+  let outcome = 'ok';
   try {
-    result = await fn(payload, payload.context ?? {});
+    result = await fn(payload, ctx);
+    if (result?.error) outcome = 'refused'; // e.g. open-bridge on the sample
   } catch (e) {
-    logLine('FAULTLINE_ERROR', { action: name, message: scrub(e?.message ?? e) }, 'error');
+    outcome = isRefusal(e) ? 'refused' : 'error';
+    if (outcome === 'error') log('FAULTLINE_ERROR', { action: name, message: scrub(e?.message ?? e) }, 'error');
     result = { error: String(e?.message ?? e) };
   }
-  console.log(`FAULTLINE_PROBE_ACTION_END ${JSON.stringify({ action: name, ms: Date.now() - started, error: result?.error ? scrub(result.error, 200) : undefined })}`); // Day-1 probe
+  log('FAULTLINE_ACTION', { action: name, ms: Date.now() - started, outcome, jiraContext: !!ctx.jira });
   return result;
 };
 

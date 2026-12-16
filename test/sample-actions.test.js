@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { findFaultLines, checkCoordination, whoToTalkTo, openBridge } from '../src/actions/index.js';
 
-// The handlers print Day-1 probe lines; keep the test output clean.
+// The handlers print one FAULTLINE_ACTION line per call; keep the test output clean.
 const quiet = async (fn) => { const saved = console.log; console.log = () => {}; try { return await fn(); } finally { console.log = saved; } };
 const sample = { dataset: 'sample', context: {} };
 

@@ -12,7 +12,7 @@ import { analyse } from '../engine/faultline.js';
 import { addComment, classifyLink } from '../data/jira.js';
 import { store, DAYS } from '../data/cache.js';
 import { situation } from '../bridge.js';
-import { payloadShape } from '../probe-backend.js';
+import { logLine } from '../log.js';
 import { newLinkFault, RISK_TO_COMMENT } from './score-link.js';
 
 export { RISK_TO_COMMENT };
@@ -55,12 +55,19 @@ export async function handleLink(event, { client = forgeClient('app'), kv = stor
   const fresh = snapshot.links.find((l) => (l.from === a && l.to === b) || (l.from === b && l.to === a));
   if (!fresh) return { skipped: 'not a dependency, or deleted already' };
   const verdict = newLinkFault(analyse(snapshot, now ? { now: new Date(now).toISOString() } : {}), fresh);
-  if (!verdict.comment) return { verdict: verdict.reason, link: fresh };
+  const risk = verdict.fault?.risk ?? verdict.requirement?.risk ?? null;
+  if (!verdict.comment) return { verdict: verdict.reason, risk, link: fresh };
   await addComment(client, verdict.fault.to, linkComment(verdict.fault));
-  return { verdict: 'risky', commented: verdict.fault.to, link: fresh };
+  return { verdict: 'risky', risk, commented: verdict.fault.to, link: fresh };
+}
+
+/** One FAULTLINE_LINK line per event: whether it commented, why, and the risk. No keys or names. */
+export function linkLogFields(res) {
+  return { commented: !!res?.commented, reason: res?.skipped ?? res?.verdict ?? 'unknown', risk: res?.risk ?? null };
 }
 
 export async function run(event) {
-  console.log(`FAULTLINE_PROBE_TRIGGER ${JSON.stringify(payloadShape(event))}`); // Day-1 probe, removed in Phase 2
-  return handleLink(event);
+  const res = await handleLink(event);
+  logLine('FAULTLINE_LINK', linkLogFields(res));
+  return res;
 }
