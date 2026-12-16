@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyse, buildTies, simulateBridge, whoToTalkTo, urgency, pairKey, findSteward } from '../src/engine/faultline.js';
+import { analyse, buildTies, simulateBridge, whoToTalkTo, urgency, pairKey, findSteward, PRIORITY } from '../src/engine/faultline.js';
 import { demoSnapshot, DEMO_NOW } from '../src/engine/scenario.js';
 
 const opts = { now: DEMO_NOW };
@@ -156,4 +156,22 @@ test('WP8: the five-week trend ends at today and stays in range', async () => {
   assert.ok(Math.abs(t.at(-1).congruence - analyse(snap, opts).congruence) < 0.001, 'last point is today');
   assert.ok(t.every((p) => p.congruence >= 0 && p.congruence <= 1));
   assert.deepEqual(congruenceTrend({ people: [], teams: [], workItems: [], links: [], interactions: [] }, opts).map((p) => p.congruence), [null, null, null, null, null]);
+});
+
+test('priority: the classic scheme and Critical weigh like their modern names; unknown names are Medium', () => {
+  const risk = (priority) => {
+    const snap = {
+      teams: [{ id: 'A', name: 'A' }, { id: 'B', name: 'B' }],
+      people: [{ id: 'a', name: 'A', teams: ['A'], kind: 'human' }, { id: 'b', name: 'B', teams: ['B'], kind: 'human' }],
+      workItems: [{ key: 'A-1', assignee: 'a', team: 'A', priority }, { key: 'B-1', assignee: 'b', team: 'B', priority: 'Lowest' }],
+      links: [{ from: 'B-1', to: 'A-1', type: 'blocks' }],
+      interactions: [],
+    };
+    return analyse(snap, opts).requirements[0].risk;
+  };
+  assert.equal(risk('Critical'), risk('Highest'));
+  assert.equal(risk('Blocker'), risk('Highest'));
+  assert.equal(risk('Major'), risk('High'));
+  assert.equal(risk('Something else'), risk('Medium'));
+  assert.ok(PRIORITY.Informational < PRIORITY.Medium && PRIORITY.Minor === PRIORITY.Low && PRIORITY.Trivial === PRIORITY.Lowest);
 });

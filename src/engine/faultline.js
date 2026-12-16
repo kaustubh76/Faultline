@@ -73,7 +73,18 @@ export function urgency(dueDate, nowMs) {
   return 1 + (60 - days) / 60;
 }
 
-const PRIORITY = { Highest: 1.5, High: 1.25, Medium: 1, Low: 0.8, Lowest: 0.6 };
+/**
+ * Priority weight by name: Jira's current scheme, the classic one (Blocker … Trivial) that many
+ * sites still use, and Critical / Informational as seen on the demo site (15 Dec). Anything else
+ * counts as Medium.
+ */
+export const PRIORITY = {
+  Highest: 1.5, Blocker: 1.5, Critical: 1.5,
+  High: 1.25, Major: 1.25,
+  Medium: 1,
+  Low: 0.8, Minor: 0.8,
+  Lowest: 0.6, Trivial: 0.6, Informational: 0.6,
+};
 
 /**
  * Best broker between a and b: the person c maximising min(tie(a,c), tie(c,b))
