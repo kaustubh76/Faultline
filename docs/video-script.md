@@ -8,7 +8,8 @@ Everything on screen is live:
   one-atlas-dzhu, with your account and the two persona accounts writing real comments.
 - **Sprint question:** MOBL.
 - **Last-resort fallback:** the public demo (https://faultline-demo-gamma.vercel.app), used for a cutaway
-  only if a live shot fails, and labelled "sample data" on screen.
+  only if a live shot fails. It opens on the same live demo Jira data, so label it "public demo site" on
+  screen; only its Sample org view is "sample data".
 
 Work item keys are given at seeding. Fill them in from `npm run cast` output, then check the steps below
 against the live page before recording.
@@ -53,5 +54,14 @@ Numbers in *[brackets]* come from the live page on the day; don't say them befor
 
 If a live shot fails while recording:
 1. Retake with a different fault line.
-2. If that fails too, cut to the public demo's Sample org for the same moment (the open-a-bridge animation
-   is identical there), with "sample data" on screen.
+2. **The bridge moment (1:05–1:50):** if it fails again, cut to the public demo's **Sample org**, with
+   "sample data" on screen. Its headline is the same story: IDN-77 "Rotating refresh tokens (token
+   refresh v2)" blocks PAY-142 "Move ledger writes to idempotency keys", Mei Chen and Arjun Mehta, risk
+   93, bridge Priya Nair. The page code is the same, its dates use a fixed "now", and nothing is written
+   to Jira. Change the voice-over for that cut:
+   - say "Arjun", not "you", and use the keys PAY-142 and IDN-77;
+   - there is no `npm run cast -- reply` and no Refresh: Mei's reply arrives by itself about 2 s after
+     the bridge opens, and the line heals then.
+3. **The Broker (1:50):** if Rovo Chat is down, the public demo's Broker answers "Which dependencies
+   could derail the current sprint in MOBL?" from the same live data, through the same read tools. It runs
+   on Gemini, not Rovo, so put "public demo: Gemini Broker" on screen.

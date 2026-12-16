@@ -93,8 +93,9 @@ viewer (15 minutes), so nobody can learn anything from Faultline that they could
 
 - **Coding agents ask before they build.** In Claude Code, "implement MOBL-43" with the skill
   installed called `who-to-talk-to` first. It named the owner, the risk, the 22 Dec sprint end and the
-  contract to confirm, then asked before planning. 12 MCP calls answered in 1.2–8.0 s, identical to the
-  same reads run locally.
+  contract to confirm, then asked before planning. Across three runs of 12 MCP calls each (16 Dec), every
+  call answered in 1–10 s. The 8 data reads matched the same reads run locally as the same user, field for
+  field apart from the timestamp.
 - **Sprint answers on live data.** "Which dependencies could derail the current sprint in MOBL?"
   answers with the sprint's end date, the days left, and the one blocker that lands after it.
 - **PENDING (cast run):** the live NW Payments fault line at risk ___, with ___ as the bridge person,
@@ -117,6 +118,10 @@ viewer (15 minutes), so nobody can learn anything from Faultline that they could
 ---
 
 ## How to test (start with the Sample org)
+
+**Try it without installing:** https://faultline-demo-gamma.vercel.app runs the real space page on the
+live demo Jira site. It has the Sample org, a real work item with its comments, and a Broker (Gemini) that
+answers only by calling Faultline's read tools. Opening a real bridge there asks for a passcode.
 
 1. Install from the installation link on a **test** Jira site, as an **org admin**. (The Teamwork
    Graph team scopes need an org admin.) **PENDING:** the production installation link.
@@ -149,8 +154,9 @@ backlog."). Sample data is labelled. **PENDING (S5):** the Broker's response tim
 
 ### Best app with Atlassian MCP
 
-The same three read actions are exposed through `rovo:mcp`. From Claude Code, the 12 calls in our check
-took 1.2–8.0 s, and the answers were byte-identical to the same reads run locally as the same user. The
+The same three read actions are exposed through `rovo:mcp`. From Claude Code, every call in our three
+runs of 12 (16 Dec) answered in 1–10 s. The 8 data reads matched the same reads run locally as the same
+user, field for field apart from the timestamp, and unknown keys get a one-sentence refusal. The
 open-source `skills/faultline/SKILL.md` turns them into a guardrail: before an agent changes code for a
 work item, it asks who it needs to talk to. Agent-owned work names an accountable human instead of the
 agent.
