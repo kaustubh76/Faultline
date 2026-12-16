@@ -9,6 +9,7 @@ import { startMockJira } from './mock-jira.mjs';
 import { fetchClient } from '../src/data/fetch-client.js';
 import { collect, BUDGETS } from '../src/data/collect.js';
 import { analyse } from '../src/engine/faultline.js';
+import { pickBase, GATEWAY } from '../seed/cast-auth.mjs';
 
 const run = promisify(execFile);
 
@@ -66,4 +67,77 @@ test('the cast refuses a bad config before writing anything', async () => {
   } finally {
     fs.rmSync(cfgPath, { force: true });
   }
+});
+
+test('a dry run with no seed/cast.json says so, at the start and the end', async () => {
+  const missing = path.join(os.tmpdir(), `faultline-cast-none-${process.pid}.json`);
+  fs.rmSync(missing, { force: true });
+  const out = await run('node', ['seed/cast.mjs', '--dry-run'], { env: { ...process.env, FAULTLINE_CAST_CONFIG: missing } });
+  const banner = 'DRY RUN with placeholder settings: nothing was written, and seed/cast.json is missing.';
+  assert.equal(out.stdout.split(banner).length - 1, 2, out.stdout);
+  assert.ok(out.stdout.trimEnd().endsWith(banner), 'the last thing it says');
+});
+
+test('cast check signs in all three accounts and writes nothing', async () => {
+  const jira = await startMockJira();
+  const cfgPath = path.join(os.tmpdir(), `faultline-cast-check-${process.pid}.json`);
+  const who = { you: 'arjun@demo.test', mei: 'mei@demo.test', priya: 'priya@demo.test' };
+  fs.writeFileSync(cfgPath, JSON.stringify({ site: jira.url, ...Object.fromEntries(Object.entries(who).map(([r, email]) => [r, { email, token: 't' }])) }));
+  const cast = (...a) => run('node', ['seed/cast.mjs', ...a], { env: { ...process.env, FAULTLINE_CAST_CONFIG: cfgPath } });
+  try {
+    const before = await cast('check');
+    assert.match(before.stdout, /you\s+= arjun\nmei\s+= mei\npriya = priya/);
+    assert.match(before.stdout, /the "mei" account is named "mei", not "Mei Chen"/);
+    assert.match(before.stdout, /NWPAY will be created/);
+    assert.match(before.stdout, /Couldn't tell whether your account can create spaces/, 'the mock has no permissions call');
+    assert.match(before.stdout, /Not seeded yet/);
+    assert.match(before.stdout, /Nothing was written\.$/m);
+    const writes = jira.state.log.filter((l) => !l.startsWith('GET ') && l !== 'POST /rest/api/3/search/jql');
+    assert.deepEqual(writes, [], 'check only reads');
+    assert.equal(jira.state.issues.size, 0);
+
+    const seeded = await cast();
+    assert.match(seeded.stdout, /Seeded http:\/\/127\.0\.0\.1:\d+: 3 new spaces \(0 reused\), 5 work items \([A-Z]+-\d+(, [A-Z]+-\d+){4}\), 5 comments, 2 links\./);
+    const after = await cast('check');
+    assert.match(after.stdout, /NWPAY exists \(it will be reused\)/);
+    assert.match(after.stdout, /Already seeded: 5 work items labelled faultline-seed/);
+  } finally {
+    jira.server.close();
+    fs.rmSync(cfgPath, { force: true });
+  }
+});
+
+// A plain API token works at the site; a token "with scopes" gets a 401 there and works only
+// through Atlassian's gateway. pickBase finds which, per account.
+test('pickBase: a plain token stays on the site, a scoped one goes through the gateway', async () => {
+  const fake = (routes) => {
+    const calls = [];
+    const f = async (url, init = {}) => {
+      calls.push({ url, auth: init.headers?.Authorization });
+      const [status, body] = routes[url] ?? [404, {}];
+      return { ok: status < 300, status, json: async () => body };
+    };
+    return { f, calls };
+  };
+  const site = 'https://demo.atlassian.net';
+  const me = { accountId: 'a1', displayName: 'Arjun' };
+
+  let { f, calls } = fake({ [`${site}/rest/api/3/myself`]: [200, me] });
+  assert.deepEqual(await pickBase(site, 'Basic x', f), { base: site, kind: 'plain', me });
+  assert.equal(calls.length, 1);
+
+  ({ f, calls } = fake({
+    [`${site}/rest/api/3/myself`]: [401, {}],
+    [`${site}/_edge/tenant_info`]: [200, { cloudId: 'c-123' }],
+    [`${GATEWAY}/c-123/rest/api/3/myself`]: [200, me],
+  }));
+  assert.deepEqual(await pickBase(site, 'Basic x', f), { base: 'https://api.atlassian.com/ex/jira/c-123', kind: 'scoped', me });
+  assert.equal(calls.at(-1).auth, 'Basic x', 'the same token, sent to the gateway');
+
+  ({ f } = fake({ [`${site}/rest/api/3/myself`]: [401, {}], [`${site}/_edge/tenant_info`]: [200, { cloudId: 'c-123' }], [`${GATEWAY}/c-123/rest/api/3/myself`]: [401, {}] }));
+  assert.deepEqual(await pickBase(site, 'Basic wrong', f), { status: 401 }, 'a wrong token fails both ways');
+
+  ({ f, calls } = fake({ ['http://127.0.0.1:9/rest/api/3/myself']: [401, {}] }));
+  assert.deepEqual(await pickBase('http://127.0.0.1:9', 'Basic x', f), { status: 401 });
+  assert.equal(calls.length, 1, 'no gateway for a site that is not on atlassian.net');
 });

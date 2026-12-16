@@ -7,7 +7,8 @@
  *
  * Communication only counts when people do it (app comments are ignored), so every comment is
  * posted AS its author, with that person's API token. Tokens live only in seed/cast.json
- * (gitignored) and are never printed.
+ * (gitignored) and are never printed. Either kind of API token works, plain or "with scopes"
+ * (see cast-auth.mjs).
  *
  *   seed/cast.json (copy seed/cast.example.json):
  *   { "site": "https://<site>.atlassian.net",
@@ -15,8 +16,9 @@
  *     "mei":   { "email": "...", "token": "..." },    <- persona 1: Identity
  *     "priya": { "email": "...", "token": "..." } }   <- persona 2: Platform, the bridge person
  *
+ *   npm run cast -- check        sign in all three accounts and say what a seed would do; writes nothing
  *   npm run cast                 seed (refuses if already seeded; reset first)
- *   npm run cast -- --dry-run    print what it would do
+ *   npm run cast -- --dry-run    print what it would do, without calling Jira
  *   npm run cast -- reply        Mei replies to you on the blocked work item (the "Connected" moment)
  *   npm run cast -- reply --both ... and you answer, so it is a two-way conversation
  *   npm run cast -- reset        delete every work item labelled faultline-seed (spaces stay)
@@ -31,6 +33,7 @@
  */
 import fs from 'node:fs';
 import { APP_UUID } from '../src/ui/agents.js';
+import { pickBase } from './cast-auth.mjs';
 
 export const LABEL = 'faultline-seed';
 export const DEV_ENV = '79eb2a56-c21e-4120-bb77-4dd8d4437f1b'; // development environment id (forge environments list)
@@ -66,6 +69,13 @@ const DRY = args.includes('--dry-run');
 const MODE = args.find((a) => !a.startsWith('--')) ?? 'seed';
 const CFG_PATH = process.env.FAULTLINE_CAST_CONFIG ?? new URL('./cast.json', import.meta.url);
 const ROLES = ['you', 'mei', 'priya'];
+const PERSONAS = { mei: 'Mei Chen', priya: 'Priya Nair' }; // the names the story and the video use
+// A dry run never calls Jira. Without seed/cast.json it runs on placeholder settings, and says so,
+// so it can't be mistaken for a real run.
+const PLACEHOLDER = DRY && !fs.existsSync(CFG_PATH);
+const DRY_BANNER = PLACEHOLDER
+  ? 'DRY RUN with placeholder settings: nothing was written, and seed/cast.json is missing.'
+  : 'DRY RUN: nothing was written.';
 
 function readConfig() {
   if (DRY && !fs.existsSync(CFG_PATH)) return { site: 'https://example.atlassian.net', you: {}, mei: {}, priya: {} };
@@ -77,12 +87,15 @@ function readConfig() {
   return cfg;
 }
 
-const cfg = readConfig();
+const cfg = (() => {
+  try { return readConfig(); } catch (e) { console.error(e.message); process.exit(1); }
+})();
 const auth = (u) => `Basic ${Buffer.from(`${u.email}:${u.token}`).toString('base64')}`;
+const bases = {}; // role -> the address that role's token works at (set when it signs in)
 
 async function jira(role, method, path, body) {
   if (DRY) { console.log(`[dry] ${role} ${method} ${path}`); return { key: 'DRY-1', id: '1', accountId: `dry-${role}`, displayName: role, values: [], issues: [], transitions: [] }; }
-  const res = await fetch(cfg.site + path, {
+  const res = await fetch((bases[role] ?? cfg.site) + path, {
     method,
     headers: { Authorization: auth(cfg[role]), Accept: 'application/json', 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
@@ -98,17 +111,31 @@ const text = (t) => ({ type: 'text', text: t });
 const comment = (t, mentionId) => ({ type: 'doc', version: 1, content: [{ type: 'paragraph', content: [...(mentionId ? [{ type: 'mention', attrs: { id: mentionId } }, text(', ')] : []), text(t)] }] });
 const isoDay = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
 
-/** Each role's account, checked before anything is written. Fails naming the role. */
+/**
+ * Each role's account, checked before anything is written. Fails naming the role. A token that
+ * fails at the site is tried through Atlassian's gateway (a token "with scopes").
+ */
 async function accounts() {
   const ids = {};
+  const names = {};
   for (const r of ROLES) {
     let me;
-    try { me = await jira(r, 'GET', '/rest/api/3/myself'); } catch (e) { throw new Error(`The "${r}" account in cast.json can't sign in (${e.status ?? e.message}). Check its email and API token.`); }
+    if (DRY) {
+      me = await jira(r, 'GET', '/rest/api/3/myself');
+      console.log(`${r.padEnd(5)} = ${me.displayName}`);
+    } else {
+      let got;
+      try { got = await pickBase(cfg.site, auth(cfg[r])); } catch (e) { throw new Error(`The "${r}" account in cast.json can't reach ${cfg.site} (${e.message}).`); }
+      if (!got.base) throw new Error(`The "${r}" account in cast.json can't sign in (${got.status}). Check its email and API token.`);
+      bases[r] = got.base;
+      me = got.me;
+      console.log(`${r.padEnd(5)} = ${me.displayName}${got.kind === 'scoped' ? ' (API token with scopes, through api.atlassian.com)' : ''}`);
+    }
     ids[r] = me.accountId;
-    console.log(`${r.padEnd(5)} = ${me.displayName}`);
+    names[r] = me.displayName;
   }
   if (new Set(Object.values(ids)).size !== ROLES.length) throw new Error('cast.json: you, mei and priya must be three different accounts.');
-  return ids;
+  return { ids, names };
 }
 
 async function seeded() {
@@ -118,11 +145,12 @@ async function seeded() {
 }
 
 async function seed() {
-  const ids = await accounts();
+  const { ids } = await accounts();
   if ((await seeded()).length) throw new Error(`Already seeded (work items labelled ${LABEL} exist). Run "npm run cast -- reset" first.`);
 
   // 1. Spaces (company-managed Kanban; you lead). Existing ones are reused.
   const existing = DRY ? [] : (await jira('you', 'GET', '/rest/api/3/project/search?maxResults=100')).values.map((p) => p.key);
+  let created = 0;
   for (const s of SPACES) {
     if (existing.includes(s.key)) continue;
     await jira('you', 'POST', '/rest/api/3/project', {
@@ -130,6 +158,7 @@ async function seed() {
       projectTemplateKey: 'com.pyxis.greenhopper.jira:gh-simplified-kanban-classic', assigneeType: 'UNASSIGNED',
     });
     console.log(`Created space ${s.key} (${s.name})`);
+    created += 1;
   }
 
   // 2. Work items: assigned, prioritised, In Progress, labelled, due relative to today.
@@ -174,7 +203,29 @@ async function seed() {
     }
   }
   console.log(`Linked: ${keys.tokens} blocks ${keys.ledger}; ${keys.postgres} blocks ${keys.replicas}.`);
+  if (!DRY) console.log(`\nSeeded ${cfg.site}: ${created} new spaces (${SPACES.length - created} reused), ${ITEMS.length} work items (${Object.values(keys).join(', ')}), ${THREADS.length} comments, ${LINKS.length} links.`);
   console.log(`\nOpen the Faultline page in NW Payments:\n  ${cfg.site}/jira/software/projects/NWPAY/apps/${APP_UUID}/${DEV_ENV}`);
+}
+
+/** Read-only: signs in all three accounts and says what a seed would do. Writes nothing. */
+async function check() {
+  const { names } = await accounts();
+  for (const [r, name] of Object.entries(PERSONAS)) {
+    if (names[r] !== name) console.log(`Note: the "${r}" account is named "${names[r]}", not "${name}". The story and the video call this person ${name}; rename it in the account's profile.`);
+  }
+  const existing = DRY ? [] : (await jira('you', 'GET', '/rest/api/3/project/search?maxResults=100')).values.map((p) => p.key);
+  const missing = SPACES.filter((s) => !existing.includes(s.key));
+  for (const s of SPACES) console.log(`${s.key.padEnd(5)} ${existing.includes(s.key) ? 'exists (it will be reused)' : 'will be created'}`);
+  if (missing.length && !DRY) {
+    let admin = null;
+    try { admin = (await jira('you', 'GET', '/rest/api/3/mypermissions?permissions=ADMINISTER')).permissions?.ADMINISTER?.havePermission ?? null; } catch { /* can't tell */ }
+    console.log(admin === true ? 'Your account is a Jira admin, so it can create the spaces.'
+      : admin === false ? `Your account is not a Jira admin, so it can't create spaces: create ${missing.map((s) => s.key).join(', ')} by hand (Kanban, company-managed), then seed.`
+        : `Couldn't tell whether your account can create spaces. If the seed is refused there, create ${missing.map((s) => s.key).join(', ')} by hand and seed again.`);
+  }
+  const done = await seeded();
+  console.log(done.length ? `Already seeded: ${done.length} work items labelled ${LABEL}. "npm run cast -- reset" deletes them.` : `Not seeded yet: no work item is labelled ${LABEL}.`);
+  console.log('Check done. Nothing was written.');
 }
 
 async function findKey(id) {
@@ -185,7 +236,7 @@ async function findKey(id) {
 }
 
 async function reply() {
-  const ids = await accounts();
+  const { ids } = await accounts();
   const key = DRY ? 'DRY-1' : await findKey(REPLY.on);
   await jira(REPLY.by, 'POST', `/rest/api/3/issue/${key}/comment`, { body: comment(REPLY.text, ids[REPLY.mention]) });
   console.log(`Mei replied to you on ${key}.`);
@@ -204,9 +255,10 @@ async function reset() {
   console.log(`Deleted ${items.length} work items labelled ${LABEL} (their comments and links go with them). The spaces stay.`);
 }
 
-const run = { seed, reply, reset }[MODE];
+const run = { seed, check, reply, reset }[MODE];
 if (!run) {
-  console.error(`Unknown mode "${MODE}". Use: (nothing), reply, reset.`);
+  console.error(`Unknown mode "${MODE}". Use: (nothing), check, reply, reset.`);
   process.exit(2);
 }
-run().catch((e) => { console.error(`\n${e.message}`); process.exit(1); });
+if (DRY) console.log(`${DRY_BANNER}\n`);
+run().then(() => { if (DRY) console.log(`\n${DRY_BANNER}`); }, (e) => { console.error(`\n${e.message}`); process.exit(1); });
