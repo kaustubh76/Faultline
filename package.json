@@ -17,6 +17,7 @@
     "forge": "forge",
     "lint": "forge lint",
     "deploy": "npm run build && forge deploy --non-interactive -e development",
+    "deploy:prod": "node scripts/deploy-prod.mjs",
     "demo": "node demo/build.mjs",
     "demo:preview": "node demo/build.mjs && vercel deploy demo/dist --yes",
     "demo:deploy": "node demo/build.mjs && vercel deploy demo/dist --prod --yes",
