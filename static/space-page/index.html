@@ -88,8 +88,9 @@
     <h2 id="agents-h">Use Faultline with your coding agent</h2>
     <p class="muted">Claude Code, Cursor and other MCP clients can ask Faultline who to talk to before they change code for a work item.</p>
     <ol class="steps">
-      <li>An Atlassian admin turns on Faultline's tools: <b>Atlassian Administration › Apps › Sites › your site › Connected apps › Faultline</b>. MCP needs Rovo on the site.</li>
+      <li>An Atlassian admin turns on Faultline's tools: <b>Atlassian Administration › Apps › Sites › your site › Connected apps › Faultline › Tools</b>. MCP needs Rovo on the site.</li>
       <li>Add the server to your agent: <code id="mcp-cmd" class="cmd"></code> <button class="btn subtle" id="mcp-copy" type="button">Copy command</button></li>
+      <li>Sign in from the same folder: <code class="cmd">claude mcp login faultline</code>, then approve in the browser. <code>claude mcp list</code> should show the <code>faultline:</code> line as Connected.</li>
       <li>Give the agent the skill, so it checks before it builds: <button class="btn subtle" id="skill-copy" type="button">Copy SKILL.md</button> and save it as <code id="skill-path"></code></li>
     </ol>
     <textarea id="skill-text" class="skilltext" readonly hidden aria-label="SKILL.md"></textarea>

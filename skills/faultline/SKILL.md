@@ -15,14 +15,24 @@ is computed as you, so it only uses what you can see.
 ## Setup (once)
 
 1. An Atlassian admin installs Faultline, then turns on its tools in Atlassian Administration:
-   **Apps > Sites > your site > Connected apps > Faultline > app details** (off by default).
-2. Add the app's MCP endpoint to your agent. In Claude Code:
+   **Apps > Sites > your site > Connected apps > Faultline > Tools** (off by default; MCP also
+   needs Rovo on the site).
+2. Add the app's MCP endpoint to your agent. In Claude Code, in the folder you work in:
 
 ```bash
 claude mcp add --transport http faultline https://mcp.atlassian.com/forge/<faultline-app-uuid>
 ```
 
-3. The first call opens an OAuth consent screen: pick your site and approve the tools.
+3. Sign in from that same folder. Until you do, the server shows "Needs authentication" and its
+   tools don't appear.
+
+```bash
+claude mcp login faultline
+```
+
+   Or, inside `claude`, run `/mcp`, choose `faultline`, then **Authenticate**. Approve in the
+   browser, then check that the line starting with `faultline:` in `claude mcp list` says
+   `✔ Connected`. A `claude.ai Atlassian` line is Atlassian's own MCP server, not Faultline.
 
 Your client may show the tools with a prefix (for example `faultline__who-to-talk-to`); the names
 below are the tool keys.
