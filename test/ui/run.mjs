@@ -353,6 +353,29 @@ try {
       ok(/^Build [0-9a-f]{7}$/.test(await text('#build')), `build: ${await text('#build')}`);
       console.log(`    site ${await text('#build')}`);
     });
+    // The video's backup shot for the bridge moment: it must work on the live URL, and post nothing.
+    await step('deployed site: a Sample org bridge on PAY-142 opens, Mei replies, the line heals, nothing is posted', async () => {
+      const key = 'IDN-77>PAY-142';
+      await b.click('[data-mode="sample"]');
+      await b.waitFor(`document.querySelectorAll("#map g.team").length === 5 && !!document.querySelector('[data-bridge="${key}"]')`, 15000);
+      ok(!(await b.evaluate('document.getElementById("sample-banner").hidden')), 'the sample banner says so');
+      ok((await text(`[data-bridge="${key}"]`)).includes('Priya Nair'), `the button names the bridge person: ${await text(`[data-bridge="${key}"]`)}`);
+      const before = await text('#cong');
+      await b.click(`[data-bridge="${key}"]`);
+      await b.waitFor(`document.querySelector('.fl[data-key="${key}"] .cmt.app')`, 4000);
+      ok((await text(`.fl[data-key="${key}"] .cmt.app`)).includes("haven't been in touch"), 'the bridge comment text');
+      await b.waitFor(`document.querySelector('.fl.healed[data-key="${key}"]')`, 6000);
+      ok(await count(`.fl.healed[data-key="${key}"] .cmt`) === 2, 'the reply is in the thread');
+      ok((await text(`.fl[data-key="${key}"]`)).includes('Mei Chen'), 'Mei Chen is in the thread');
+      const after = await text('#cong');
+      ok(parseInt(after, 10) > parseInt(before, 10), `congruence ${before} → ${after}`);
+      const calls = await b.evaluate('performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((p) => p.startsWith("/api/")).join(" ")');
+      ok(calls.includes('/api/space'), `the page's own calls are visible to this check: ${calls}`);
+      ok(!calls.includes('/api/bridge'), `nothing was posted: no call to /api/bridge (${calls})`);
+      console.log(`    sample bridge: congruence ${before} → ${after}`);
+      await b.click('[data-mode="real"]');
+      await b.waitFor('document.getElementById("status").textContent.includes("from the demo Jira site")', 30000);
+    });
     await step('screenshot: site-live, 1280 px and 400 px', async () => {
       await shot('site-live-1280.png');
       await b.resize(400);
