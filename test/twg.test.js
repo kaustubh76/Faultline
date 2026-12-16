@@ -74,3 +74,26 @@ test('Teamwork Graph: a refused later page keeps page 1, adds no note, and the n
   assert.match(lines[0], /^FAULTLINE_TWG .*"page":1,"cursor":true/);
   assert.doesNotMatch(lines.join('\n'), /acc-a|acc-b|cursor-1/, 'no ids or cursor values in the log');
 });
+
+test('Teamwork Graph: an error about one person skips that person only; a site-wide refusal still trips the breaker', async () => {
+  const { siteWide } = await import('../src/data/twg.js');
+  const bad = { status: 200, json: async () => ({ errors: [{ message: 'Value annotated with @ARI did not contain valid ARI: 0f0f0f0f-0000-4000-8000-000000000000' }] }) };
+  const asked = [];
+  const gql = async (_q, v) => { asked.push(v.userId); return v.userId.endsWith('a') || v.userId.endsWith('c') ? bad : page([{ id: 't-b', displayName: 'B' }]); };
+  const lines = [];
+  const saved = console.warn;
+  console.warn = (l) => lines.push(l);
+  try {
+    const twg = twgEnricher({ cloudId: 'c', gql });
+    assert.deepEqual((await twg.forPerson('acc-a')).teams, []);
+    assert.deepEqual((await twg.forPerson('acc-b')).teams.map((t) => t.id), ['t-b'], 'the next person is still read');
+    assert.deepEqual((await twg.forPerson('acc-c')).teams, []);
+    assert.deepEqual(twg.notes, [], 'one bad record is not "Teams aren\'t available"');
+  } finally { console.warn = saved; }
+  assert.equal(asked.length, 3);
+  assert.equal(lines.length, 1, 'one log line per kind of failure per request');
+  assert.match(lines[0], /"siteWide":false/);
+
+  for (const m of ['The underlying service teamsV2 status code is: 403', 'Forbidden', 'Missing scope read:graph:team:atlassian', 'Teamwork Graph userTeams timed out after 5000 ms', 'rate limited', 'Cannot query field atlassianTeamsBySpace', "Field 'atlassianUserInTeams' in type 'Query' is undefined", 'The underlying service teamsV2 status code is: 503']) assert.equal(siteWide(m), true, m);
+  for (const m of ['Value annotated with @ARI did not contain valid ARI: x', 'Semantic Error: Invalid ARI string: <account>']) assert.equal(siteWide(m), false, m);
+});

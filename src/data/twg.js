@@ -37,15 +37,27 @@ const Q = {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * A failed team query logs once, adds one plain note, and trips the request's circuit breaker:
- * on a site where the teams service refuses (14 Dec: 403), asking again for every owner only
- * costs time.
+ * A refusal that holds for the whole site (no access, a missing scope, the teams service down, a
+ * timeout, rate limits that outlast the retries: 14 Dec, a 403) adds one plain note and trips the
+ * request's circuit breaker, because asking again for every owner only costs time.
+ * So are schema errors ("Cannot query field …": the site's graph lacks the API) and 5xx from
+ * the teams service. Anything else is about one record (16 Dec, 06:45-06:53Z: "Value annotated
+ * with @ARI did not contain valid ARI" for one person's teams, gone ten minutes later): that
+ * person is skipped, everyone else's teams are still read, and nothing claims the graph is
+ * unavailable.
+ * A later page failing keeps what page 1 gave. One log line per kind of failure per request.
  */
-function failed(notes, name, message, io, page = 0) {
-  logLine('FAULTLINE_TWG', { query: name, page, cursor: page > 0, message: scrub(message) }, 'warn');
-  // A later page failing is not the graph being unavailable: what page 1 gave still stands, and the
-  // next person's lookup still runs. Tripping the breaker here would blank everyone else's teams.
-  if (page > 0) return null;
+const SITE_WIDE = /\b40[13]\b|forbidden|unauthori[sz]ed|scope|permission|not (allowed|enabled|permitted|available)|timed? ?out|rate.?limit|cannot query field|is undefined|unknown type|FieldUndefined|status code is: 5\d\d/i;
+export const siteWide = (message) => SITE_WIDE.test(String(message ?? ''));
+
+function failed(notes, name, message, io, page = 0, { thrown = false } = {}) {
+  const whole = thrown || siteWide(message);
+  const kind = `${name}:${whole ? 'site' : 'record'}:${page > 0}`;
+  if (!io?.logged?.has(kind)) {
+    if (io) (io.logged ??= new Set()).add(kind);
+    logLine('FAULTLINE_TWG', { query: name, page, cursor: page > 0, siteWide: whole, message: scrub(message) }, 'warn');
+  }
+  if (page > 0 || !whole) return null;
   if (!notes.includes(TEAMS_NOTE)) notes.push(TEAMS_NOTE);
   if (io) io.dead = true;
   return null;
@@ -60,7 +72,7 @@ async function call(name, variables, notes, io, page = 0) {
       res = await withTimeout(io.gql(Q[name], variables, `${PREFIX}${name}`), io.ms ?? CALL_MS, `Teamwork Graph ${name}`);
       body = await res.json().catch(() => ({}));
     } catch (e) {
-      return failed(notes, name, e?.message ?? e, io, page);
+      return failed(notes, name, e?.message ?? e, io, page, { thrown: true });
     }
     const rateLimited = res.status === 429 || (body.errors ?? []).some((e) => /RATE_LIMIT/i.test(JSON.stringify(e)));
     if (rateLimited) { await sleep(400 * 2 ** attempt); continue; }
