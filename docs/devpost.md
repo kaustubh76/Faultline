@@ -1,0 +1,163 @@
+# Faultline: Devpost submission text (draft)
+
+Written for the Codegeist 2026 judges (category: Apps for Software Teams). Every number below comes
+from `docs/verified.md`. Lines marked **PENDING** are filled in after the live cast run and the judge
+rehearsal. Nothing is filled in before it has been measured.
+
+---
+
+## Tagline
+
+Find the cross-team dependencies where the people involved aren't talking, before the deadline breaks there.
+
+## Inspiration
+
+Delivery slips at the seams between teams. Jira already tells you that PAY-142 is blocked by IDN-77.
+What it doesn't tell you is that the two people who own those work items have never exchanged a word.
+
+Research has measured this for almost twenty years. Cataldo, Herbsleb and Carley (CSCW 2006; ESEM 2008)
+called it **socio-technical congruence**: how well the people who *need* to coordinate, because their
+work depends on each other, actually *do* coordinate. In their studies, work went faster where
+congruence was high. Dependency tools (Plans, Structure, BigPicture) draw what blocks what. None of
+them checks whether the owners talk. Faultline does.
+
+AI coding agents sharpen the problem: they change code faster than people coordinate, and they don't
+know who owns the other side of a dependency. So Faultline answers that question for agents too.
+
+## What it does
+
+Faultline lays two maps on top of each other, read live from Jira **as the person asking**:
+
+1. **Who needs to talk:** the dependencies between work items (blocks and depends links; clones,
+   duplicates and incident links are ignored), and who owns each side.
+2. **Who does talk:** shared Jira comment threads and @mentions in the last 90 days, weighted by
+   recency. Faultline's own comments and app accounts never count.
+
+Every dependency whose owners don't talk is a **fault line**, scored 0–100. The score is link type ×
+deadline urgency × priority × crossing teams, reduced by how much the owners already talk. The deadline
+is the earliest of the due date, the sprint's end and the release date. Then Faultline works the
+problem, not just the chart:
+
+- **Explains** each fault line in one sentence, with the evidence, and names a **bridge person**
+  who is in touch with both owners.
+- **Opens a bridge:** one click comments on both work items and mentions both owners and the bridge
+  person.
+- **Follows up:** one nudge after 48 hours. **Connected** once the owners really talk (a reply, not
+  Faultline's own comment). **Stale** after 7 days.
+- **Measures:** a congruence score per space, plus a five-week trend.
+
+Where it shows up:
+
+| Surface | What it does |
+| --- | --- |
+| **Space page** (a Faultline tab in every software space) | The two-layer team map, the fault lines with "why this risk", bridges, "My work", Copy summary for standup, a Sample org |
+| **Work item panel** | This work item's dependencies, their state and bridge status |
+| **Faultline Broker** (Rovo agent) | "Which dependencies could derail the current sprint?", "What in the backlog depends on another team?", "Is anything overdue that blocks epic MOBL-2?" |
+| **MCP tools** (Claude Code, Cursor) | `who-to-talk-to` before an agent changes code for a work item, plus `check-coordination` and `find-fault-lines`. An open-source `SKILL.md` makes the agent ask first. |
+| **New-link trigger** | When someone adds a risky cross-team blocks link, one short comment on it. Nothing for low-risk, same-team or relates links. |
+
+**Privacy is a feature.** Faultline reports on dependencies, never ranks people, and shows only the
+two owners already on a dependency. Everything is computed as the viewer, and kept only for that
+viewer (15 minutes), so nobody can learn anything from Faultline that they couldn't already see in Jira.
+
+## How we built it
+
+- **Forge, Runs on Atlassian eligible:** Custom UI space page, UI Kit issue panel, a Rovo agent with
+  three read actions and one write action, `rovo:mcp` exposing the same actions as MCP tools, a
+  product trigger, an hourly scheduled trigger, and Forge KVS.
+- **Engine:** pure JavaScript with no I/O, so the same code runs in Forge functions, in tests and in the
+  public demo. Recency-decayed ties, two-hop bridge people, and an accountable human for work an AI
+  agent owns.
+- **Reads the site's own configuration:** link types by their wording (so "depends on" reads in the
+  right direction, and clone links don't count), the Sprint and Team fields, and unreleased versions.
+- **Sprint, backlog and epic views** as one JQL window each, with "lands after the sprint ends" and
+  "already overdue" flags.
+- **Tested end to end:** 142 unit tests, including a mock Jira REST server that the real data layer
+  runs against, and a headless-Chrome suite that clicks through the real page bundle.
+
+## Challenges we ran into
+
+- **Signals that aren't people.** A provisioned demo site's comments are all written by an app
+  account. Counting them would have shown everyone "talking". Faultline counts only human authors, and
+  its own bridge comments never count as contact.
+- **Link types that aren't dependencies.** On the demo site, 58 of 77 link ends on linked open work
+  items were clones, incident, discovery or escalation links that a naive reader scores as
+  dependencies. Faultline classifies each link type by its wording.
+- **Deadlines without due dates.** 16 of 31 linked open items had no due date. Using sprint ends and
+  release dates gave 14 of those 16 a real deadline.
+- **Jira's quiet answers.** Jira's search now returns "no results" for a work item or space that
+  doesn't exist. Read naively, that is "no dependencies" or "congruence 100%". Faultline checks once
+  and says "MOBL-999 doesn't exist, or you can't see it." instead.
+
+## Accomplishments that we're proud of
+
+- **Coding agents ask before they build.** In Claude Code, "implement MOBL-43" with the skill
+  installed called `who-to-talk-to` first. It named the owner, the risk, the 22 Dec sprint end and the
+  contract to confirm, then asked before planning. 12 MCP calls answered in 1.2–8.0 s, identical to the
+  same reads run locally.
+- **Sprint answers on live data.** "Which dependencies could derail the current sprint in MOBL?"
+  answers with the sprint's end date, the days left, and the one blocker that lands after it.
+- **PENDING (cast run):** the live NW Payments fault line at risk ___, with ___ as the bridge person,
+  turning Connected after a real reply.
+
+## What we learned
+
+- The hard part isn't the score. It's deciding what counts as two people talking, and being honest when
+  the data can't tell.
+- Computing as the viewer is the only privacy model that holds. It also made the design simpler: no
+  shared cache to protect.
+
+## What's next for Faultline
+
+- More signals behind the same privacy rule, read as the viewer: Confluence page comments, and
+  Bitbucket pull request reviews once they're readable through the Teamwork Graph.
+- A "before the sprint starts" check in sprint planning.
+- Organisation-wide congruence trends for engineering leads.
+
+---
+
+## How to test (start with the Sample org)
+
+1. Install from the installation link on a **test** Jira site, as an **org admin**. (The Teamwork
+   Graph team scopes need an org admin.) **PENDING:** the production installation link.
+2. Open any **software** space and choose the **Faultline** tab in the row of tabs at the top (it may
+   be under **More**). Choose **Sample org**: the full experience at once, on labelled fictional data.
+   Click a team, open a fault line's details, **Open a bridge**, and watch it turn Connected.
+3. **This space** analyses your own linked work items. Faultline reads only what you can see.
+4. On a work item with a "blocks" link, click the **Faultline** icon under the title. The panel opens
+   above Activity.
+5. With Rovo on the site: chat with **Faultline Broker**. Ask "Which dependencies could derail the
+   current sprint?", or anything about "the sample org".
+6. MCP (needs Rovo and an admin toggle): Atlassian Administration › Apps › Sites › your site ›
+   Connected apps › Faultline › Details › Tools › **Enable tools**. Then
+   `claude mcp add --transport http faultline https://mcp.atlassian.com/forge/bc746c7d-ea02-4923-90db-b8e49ec83118`,
+   `claude mcp login faultline`, and copy the skill from the space page's **Copy SKILL.md**.
+
+**PENDING (judge rehearsal, Fri 18):** the measured time for steps 1–4 on a fresh site.
+
+## Bonus write-ups
+
+### Best Agents: the Faultline Broker
+
+A Rovo agent with four actions, each its own Forge function:
+- `find-fault-lines`: a space, your own work, a sprint, the backlog or an epic;
+- `check-coordination` and `who-to-talk-to`: one work item;
+- `open-bridge`: writes only after the person confirms.
+
+Its answers say when the data is partial. Refusals are one sentence ("Give a sprint of current, next or
+backlog."). Sample data is labelled. **PENDING (S5):** the Broker's response times in Rovo Chat.
+
+### Best app with Atlassian MCP
+
+The same three read actions are exposed through `rovo:mcp`. From Claude Code, the 12 calls in our check
+took 1.2–8.0 s, and the answers were byte-identical to the same reads run locally as the same user. The
+open-source `skills/faultline/SKILL.md` turns them into a guardrail: before an agent changes code for a
+work item, it asks who it needs to talk to. Agent-owned work names an accountable human instead of the
+agent.
+
+### Best Teamwork Graph integration
+
+Faultline asks the Teamwork Graph which Atlassian Teams each owner belongs to, as the user (paging,
+retries, a 5 s timeout, never cached across people), so crossing a team boundary counts, not just
+crossing a space. On our demo site, the teams service answers 403. Faultline detects that once per
+request and falls back to the Jira Team field, then to spaces, and says so in the answer.
