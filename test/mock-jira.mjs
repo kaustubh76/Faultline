@@ -153,6 +153,10 @@ export function startMockJira() {
         ]);
       }
       if (p === '/rest/api/3/project/search') return send(200, { values: [...projects.values()] });
+      if ((m = p.match(/^\/rest\/api\/3\/project\/(\w+)$/)) && req.method === 'GET') {
+        // Like Jira: a space that doesn't exist (or that you can't browse) is a 404.
+        return projects.has(m[1]) ? send(200, projects.get(m[1])) : send(404, { errorMessages: [`No project could be found with key '${m[1]}'.`] });
+      }
       if (p === '/rest/api/3/project' && req.method === 'POST') {
         projects.set(data.key, { key: data.key, name: data.name, id: String(10000 + projects.size) });
         return send(201, { key: data.key });

@@ -58,11 +58,33 @@ export async function issueView({ key, cloudId }, { client = forgeClient('user')
   };
 }
 
+/**
+ * Jira's search answers 200 with no work items for a key or space that doesn't exist (older sites
+ * answer 400), which would read as "no dependencies" or "congruence 100%". So an empty or refused
+ * search is checked once with a direct read, as the user: a 404 there means it doesn't exist or
+ * this person can't see it, and the answer is a refusal (status 404, notFound). Any other outcome
+ * keeps the answer as it was. The normal path never pays for this.
+ */
+export const notFound = (message) => Object.assign(new Error(message), { status: 404, notFound: true });
+async function mustExist(client, path, message) {
+  const missing = await client.get(path).then(() => false, (e) => e?.status === 404);
+  if (missing) throw notFound(message);
+}
+const itemExists = (client, key) => mustExist(client, `/rest/api/3/issue/${encodeURIComponent(key)}?fields=summary`, `${key} doesn't exist, or you can't see it.`);
+const spaceExists = (client, pk) => mustExist(client, `/rest/api/3/project/${encodeURIComponent(pk)}`, `There's no space ${pk}, or you can't see it.`);
+
 /** One work item and its dependencies, as the user (Rovo actions and MCP tools). */
 export async function itemSnapshot({ key, cloudId }, { client = forgeClient('user'), twg = enricher(cloudId), budget = BUDGETS.action } = {}) {
   checkKey(key);
-  const { snapshot, notes } = await collect({ client, jql: `key = ${key}`, twg, budget });
-  return { snapshot, notes: merge(notes, twg) };
+  let got;
+  try {
+    got = await collect({ client, jql: `key = ${key}`, twg, budget });
+  } catch (e) {
+    if (e?.status === 400) await itemExists(client, key);
+    throw e;
+  }
+  if (!got.stats.seed) await itemExists(client, key);
+  return { snapshot: got.snapshot, notes: merge(got.notes, twg) };
 }
 
 /**
@@ -73,7 +95,8 @@ export async function itemSnapshot({ key, cloudId }, { client = forgeClient('use
  */
 export async function spaceView({ projectKey, cloudId, accountId = null, force = false, filter = null }, deps = {}) {
   checkProject(projectKey);
-  return keptView({ base: `space:${projectKey}`, clause: `project = ${projectKey}`, filter, cloudId, accountId, force }, deps);
+  return keptView({ base: `space:${projectKey}`, clause: `project = ${projectKey}`, filter, cloudId, accountId, force,
+    exists: (client) => spaceExists(client, projectKey) }, deps);
 }
 
 /**
@@ -92,7 +115,7 @@ export async function epicView({ cloudId, accountId = null, force = false, filte
 
 const ORDER = 'AND statusCategory != Done ORDER BY duedate ASC, updated DESC';
 
-async function keptView({ base, clause, filter: raw, cloudId, accountId, force, extra = {} },
+async function keptView({ base, clause, filter: raw, cloudId, accountId, force, extra = {}, exists = null },
   { client = forgeClient('user'), kv = store, twg = enricher(cloudId), budget = BUDGETS.page, nowMs = Date.now() } = {}) {
   const filter = viewFilter(raw ?? {}); // checked again here: nothing unchecked reaches JQL
   const key = accountId ? [base, filterId(filter), accountId].filter(Boolean).join(':') : null;
@@ -113,10 +136,12 @@ async function keptView({ base, clause, filter: raw, cloudId, accountId, force, 
   try {
     view = { ...(await computeView({ client, jql, twg, budget, nowMs, site, filter, epic })), ...extra };
   } catch (e) {
+    if (e?.status === 400 && exists) await exists(client); // a space that doesn't exist, on a site that says so with 400
     // A space without sprints (or without Jira Software) makes Jira refuse the sprint clause.
     if (e?.status === 400 && filter.sprint) throw Object.assign(new Error('Give a space key that exists and plans in sprints: Jira refused the sprint filter.'), { status: 400 });
     throw e;
   }
+  if (exists && !view.stats?.seed) await exists(client); // nothing found: is the space there at all? Never kept if not.
   if (key) await kv.set(key, view, MINUTES(15)).catch(() => {});
   return { ...view, cached: false, bridges: await bridgesFor(view, kv) };
 }
@@ -125,7 +150,7 @@ async function keptView({ base, clause, filter: raw, cloudId, accountId, force, 
 async function epicInfo(client, key, site) {
   const fields = ['summary', 'duedate', 'fixVersions', site.fields?.sprint, site.fields?.targetEnd].filter(Boolean);
   const found = await searchIssues(client, `key = ${key}`, 1, fields).catch((e) => { if (e?.status === 400) return []; throw e; });
-  if (!found.length) throw Object.assign(new Error(`Give a work item key you can see for the epic: ${key} wasn't found.`), { status: 400 });
+  if (!found.length) throw notFound(`Epic ${key} doesn't exist, or you can't see it.`);
   const f = found[0].fields ?? {};
   return { summary: f.summary ?? null, end: epicEnd(f, site) };
 }

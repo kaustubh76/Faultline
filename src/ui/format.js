@@ -61,7 +61,9 @@ export function summaryText(view, faults, { title = 'Faultline', date = new Date
   const open = faults.filter((f) => f.risk >= OPEN_RISK).length;
   const head = [
     `${title}, ${date.toISOString().slice(0, 10)}`,
-    `Congruence ${pct(view.congruence)}. ${plural(open, 'open fault line')} in ${plural(view.requirements ?? 0, 'dependency', 'dependencies')}.`,
+    view.requirements
+      ? `Congruence ${pct(view.congruence)}. ${plural(open, 'open fault line')} in ${plural(view.requirements, 'dependency', 'dependencies')}.`
+      : 'No dependencies in view, so no congruence to measure.',
   ];
   if (!faults.length) return [...head, '', 'No fault lines to talk about.'].join('\n');
   const bridgeOf = (f) => (view.bridges ?? []).find((b) => b.from === f.from && b.to === f.to);

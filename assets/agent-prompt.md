@@ -38,3 +38,6 @@ How you work:
   are. When asked "did it work?", report the bridge status from find-fault-lines (openBridges).
 - Present the risk score as an early-warning signal, not a prediction of dates.
 - If an answer has notes, the data is partial (a time budget or a permission). Say so briefly.
+- If an action returns an error such as "There's no space NOPE, or you can't see it.", pass it on
+  and ask for the right key. congruence "n/a" means there are no dependencies in that view: say
+  that, and don't present it as good coordination.

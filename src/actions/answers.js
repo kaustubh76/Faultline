@@ -23,7 +23,8 @@ export function faultLinesAnswer(view, { space = null, sample = false, mine = fa
     space: mine ? null : space,
     ...(mine ? { scope: MINE_SCOPE } : {}),
     ...(view.window ? { window: windowAnswer(view.window, { space, mine, lateBlockers: open.filter(late).length }) } : {}),
-    congruence: pct(view.congruence),
+    // With no dependencies there is nothing to measure: "n/a", never a perfect-looking 100%.
+    congruence: view.requirements ? pct(view.congruence) : 'n/a',
     ...(view.trend ? { trend: view.trend.filter((p) => p.congruence != null).map((p) => ({ week: p.at, congruence: pct(p.congruence) })) } : {}),
     dependencies: view.requirements,
     openFaultLines: open.length,
@@ -98,19 +99,36 @@ export function coordinationAnswer(snapshot, key, opts = {}) {
   };
 }
 
+/**
+ * Each person once, with all of their work items: "Mitch Davis (MOBL-40, MOBL-47)". Agent-owned work
+ * names its accountable human, or the agent's team when none is known (one per work item).
+ */
+function whoList(consult) {
+  const people = new Map();
+  for (const o of consult) {
+    const id = o.ownerIsAgent ? (o.accountable ? `accountable:${o.accountable}` : `team:${o.workItem}`) : `owner:${o.owner}`;
+    if (!people.has(id)) people.set(id, { ...o, items: [] });
+    if (!people.get(id).items.includes(o.workItem)) people.get(id).items.push(o.workItem);
+  }
+  const items = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0]);
+  return [...people.values()].map((p) => (p.ownerIsAgent
+    ? (p.accountable ? `${p.accountable}, accountable for the agent's ${items(p.items)}` : `the team that owns the agent's ${p.workItem}`)
+    : `${p.owner} (${p.items.join(', ')})`)).join(' and ');
+}
+
 /** The one-line verdict a coding agent gives before changing code for a work item. */
 export function agentVerdict(key, consult) {
-  const who = (o) => (o.ownerIsAgent ? (o.accountable ? `${o.accountable}, accountable for the agent's ${o.workItem}` : `the team that owns the agent's ${o.workItem}`) : `${o.owner} (${o.workItem})`);
   const urgent = consult.filter((o) => o.risk >= HIGH_RISK);
-  if (urgent.length) return `Before I change code for ${key}, I should check with ${urgent.map(who).join(' and ')}: there's little or no recent contact on that dependency.`;
-  if (consult.some((o) => o.risk >= OPEN_RISK)) return `${key} has a dependency worth a quick check with ${consult.filter((o) => o.risk >= OPEN_RISK).map(who).join(' and ')}, but nothing blocking.`;
+  if (urgent.length) return `Before I change code for ${key}, I should check with ${whoList(urgent)}: there's little or no recent contact on that dependency.`;
+  if (consult.some((o) => o.risk >= OPEN_RISK)) return `${key} has a dependency worth a quick check with ${whoList(consult.filter((o) => o.risk >= OPEN_RISK))}, but nothing blocking.`;
   return consult.length ? `The dependencies of ${key} are covered by recent conversation, so I can go ahead.` : `${key} has no dependencies, so I can go ahead.`;
 }
 
 /** who-to-talk-to: the people to consult before changing a work item, riskiest first. */
 export function consultAnswer(snapshot, key, opts = {}) {
+  // `accountable` is only for agent-owned work: on a person's work a null read as "no owner known".
   const consult = whoToTalkTo(snapshot, [key], opts)
     .sort((a, b) => b.risk - a.risk)
-    .map((o) => (o.ownerIsAgent && !o.accountable ? { ...o, accountable: 'not known yet' } : o));
+    .map(({ accountable, ...o }) => (o.ownerIsAgent ? { ...o, accountable: accountable ?? 'not known yet' } : o));
   return { workItem: key, consult, verdict: agentVerdict(key, consult.map((o) => (o.accountable === 'not known yet' ? { ...o, accountable: null } : o))) };
 }

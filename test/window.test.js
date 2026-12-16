@@ -176,7 +176,7 @@ test('an epic: the epic and its children in any space, when it ends, and which b
     assert.deepEqual(target.window.epic, { key: 'APP-9', summary: 'Checkout epic', ends: dayIn(35), endsBy: 'target', daysLeft: 35 });
     assert.equal(pair(target, 'API-1', 'APP-1').beforeEpicEnds, true, 'release in 30 days, Target end in 35');
 
-    await assert.rejects(epicView({ filter: { epic: 'APP-99' } }, { client, kv: memoryKv(), twg: null, nowMs: NOW }), { message: /^Give a work item key you can see for the epic: APP-99/ });
+    await assert.rejects(epicView({ filter: { epic: 'APP-99' } }, { client, kv: memoryKv(), twg: null, nowMs: NOW }), { message: "Epic APP-99 doesn't exist, or you can't see it.", status: 404, notFound: true });
     await assert.rejects(epicView({ filter: { sprint: 'current' } }, { client, kv: memoryKv(), twg: null }), { message: /^Give a work item key for the epic/ });
   } finally {
     jira.server.close();

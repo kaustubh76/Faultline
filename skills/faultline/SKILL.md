@@ -34,8 +34,9 @@ claude mcp login faultline
    browser, then check that the line starting with `faultline:` in `claude mcp list` says
    `✔ Connected`. A `claude.ai Atlassian` line is Atlassian's own MCP server, not Faultline.
 
-Your client may show the tools with a prefix (for example `faultline__who-to-talk-to`); the names
-below are the tool keys.
+Your client may show the tools with a prefix (for example `faultline__who-to-talk-to`), and a
+development or staging install adds the environment as a suffix (`who-to-talk-to_development`).
+The names below are the tool keys; call whichever form your client lists.
 
 ## Tools
 
@@ -56,9 +57,10 @@ org that ships with Faultline (try `PAY-142`). Answers from it say so; never pre
    - `coordination: "direct"` means the owners talk. Mention it in one line at most.
    - `"gap"` with `risk >= 70`: stop and tell the user, in one or two sentences, which work item,
      who owns it, and that they have had no recent contact. Suggest the `bridge` person.
+   - `owner` is the person who owns the other work item: that's who to talk to.
    - `"agent-owned"`: an AI agent owns the other side. Tell the user a human needs to own the
      conversation, and name the `accountable` human. If it says "not known yet", say so and
-     suggest asking the agent's team.
+     suggest asking the agent's team. `accountable` appears only on agent-owned work.
    - `"via-broker"`: they only connect through someone else. Mention the bridge.
    - `deadline` says when the dependency bites and why ("Sprint 12 ends 2026-12-18 (APP-1)");
      `workStarted: true` means the blocked work has already begun. Both make it more urgent.
@@ -104,3 +106,7 @@ the parts that don't depend on it?"
 - Do not call `open-bridge` from a coding agent; that posts comments in Jira and is for the
   Faultline Broker agent after a person confirms.
 - If the tools return `notes`, the data is partial (for example a missing permission). Say so.
+- If a tool returns an `error` (for example "PROJ-999 doesn't exist, or you can't see it."),
+  tell the user. Never read an error as "no dependencies".
+- `congruence: "n/a"` means the view has no dependencies at all, which is not the same as
+  perfect coordination.
