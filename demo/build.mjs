@@ -19,11 +19,6 @@ const { outputFiles, metafile } = await build({
   minify: true, write: false, logLevel: 'warning', define, loader: { '.md': 'text' },
   alias: { '@forge/bridge': at('demo/live-bridge.js') },
   metafile: true,
-  // The Day-1 probe is for development builds in Jira only; the site never needs it.
-  plugins: [{ name: 'no-probe', setup(b) {
-    b.onResolve({ filter: /\/probe\.js$/ }, () => ({ path: 'probe', namespace: 'stub' }));
-    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export async function maybeProbe() {}', loader: 'js' }));
-  } }],
 });
 const built = stamp(outputFiles[0].text);
 const js = built.code.replace(/<\/script/gi, '<\\/script');
