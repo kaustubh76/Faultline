@@ -111,6 +111,20 @@ test('cast check signs in all three accounts and writes nothing', async () => {
   }
 });
 
+test('"you" can be left out of cast.json: it is the JIRA_EMAIL account', async () => {
+  const jira = await startMockJira();
+  const cfgPath = path.join(os.tmpdir(), `faultline-cast-env-${process.pid}.json`);
+  fs.writeFileSync(cfgPath, JSON.stringify({ site: jira.url, mei: { email: 'mei@demo.test', token: 't' }, priya: { email: 'priya@demo.test', token: 't' } }));
+  try {
+    const out = await run('node', ['seed/cast.mjs', 'check'], { env: { ...process.env, FAULTLINE_CAST_CONFIG: cfgPath, JIRA_EMAIL: 'arjun@demo.test', JIRA_API_TOKEN: 't' } });
+    assert.match(out.stdout, /you\s+= arjun \(the JIRA_EMAIL account\)\nmei\s+= mei\npriya = priya/);
+    assert.match(out.stdout, /Nothing was written\.$/m);
+  } finally {
+    jira.server.close();
+    fs.rmSync(cfgPath, { force: true });
+  }
+});
+
 // A plain API token works at the site; a token "with scopes" gets a 401 there and works only
 // through Atlassian's gateway. pickBase finds which, per account.
 test('pickBase: a plain token stays on the site, a scoped one goes through the gateway', async () => {

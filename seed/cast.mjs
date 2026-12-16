@@ -12,7 +12,10 @@
  *
  *   seed/cast.json (copy seed/cast.example.json):
  *   { "site": "https://<site>.atlassian.net",
- *     "you":   { "email": "...", "token": "..." },    <- your account: Arjun's side, Payments
+ *     "you":   { "email": "...", "token": "..." },    <- your account: Arjun's side, Payments.
+ *                                                        Optional: left out, it is the .env account
+ *                                                        (JIRA_EMAIL, JIRA_API_TOKEN), the one the
+ *                                                        public site reads as.
  *     "mei":   { "email": "...", "token": "..." },    <- persona 1: Identity
  *     "priya": { "email": "...", "token": "..." } }   <- persona 2: Platform, the bridge person
  *
@@ -32,7 +35,9 @@
  *     You and Priya talk on that work item: covered, green on the map.
  */
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { APP_UUID } from '../src/ui/agents.js';
+import { loadEnvFile } from '../web/dev-server.mjs';
 import { pickBase } from './cast-auth.mjs';
 
 export const LABEL = 'faultline-seed';
@@ -82,10 +87,20 @@ const DRY_BANNER = PLACEHOLDER
   ? 'DRY RUN with placeholder settings: nothing was written, and seed/cast.json is missing.'
   : 'DRY RUN: nothing was written.';
 
+/** "you" left out of cast.json: the environment's JIRA_EMAIL and JIRA_API_TOKEN, else the repo's .env. */
+function youFromEnv() {
+  const pick = (vars) => (vars.JIRA_EMAIL && vars.JIRA_API_TOKEN ? { email: vars.JIRA_EMAIL, token: vars.JIRA_API_TOKEN } : null);
+  return pick(process.env) ?? pick(loadEnvFile(fileURLToPath(new URL('../.env', import.meta.url))));
+}
+
 function readConfig() {
   if (DRY && !fs.existsSync(CFG_PATH)) return { site: 'https://example.atlassian.net', you: {}, mei: {}, priya: {} };
   if (!fs.existsSync(CFG_PATH)) throw new Error('No seed/cast.json: copy seed/cast.example.json and fill it in (tokens stay on your machine).');
   const cfg = JSON.parse(fs.readFileSync(CFG_PATH, 'utf8'));
+  if (!cfg.you) {
+    cfg.you = youFromEnv() ?? undefined;
+    cfg.youFromEnv = !!cfg.you;
+  }
   if (!/^https:\/\/[\w-]+\.atlassian\.net\/?$|^http:\/\/127\.0\.0\.1:\d+$/.test(cfg.site ?? '')) throw new Error('cast.json: "site" must look like https://<site>.atlassian.net');
   for (const r of ROLES) if (!cfg[r]?.email || !cfg[r]?.token) throw new Error(`cast.json: "${r}" needs "email" and "token"`);
   cfg.site = cfg.site.replace(/\/$/, '');
@@ -134,7 +149,8 @@ async function accounts() {
       if (!got.base) throw new Error(`The "${r}" account in cast.json can't sign in (${got.status}). Check its email and API token.`);
       bases[r] = got.base;
       me = got.me;
-      console.log(`${r.padEnd(5)} = ${me.displayName}${got.kind === 'scoped' ? ' (API token with scopes, through api.atlassian.com)' : ''}`);
+      const notes = [r === 'you' && cfg.youFromEnv && 'the JIRA_EMAIL account', got.kind === 'scoped' && 'API token with scopes, through api.atlassian.com'].filter(Boolean);
+      console.log(`${r.padEnd(5)} = ${me.displayName}${notes.length ? ` (${notes.join('; ')})` : ''}`);
     }
     ids[r] = me.accountId;
     names[r] = me.displayName;
