@@ -53,3 +53,24 @@ test('Teamwork Graph: after one refusal the request stops asking (circuit breake
   try { await fresh.teamForSpace({ id: '1' }); } finally { console.warn = saved; }
   assert.equal(calls, 2, 'a new request (new enricher) tries again');
 });
+
+test('Teamwork Graph: a refused later page keeps page 1, adds no note, and the next person is still asked (16 Dec)', async () => {
+  const asked = [];
+  const gql = async (_q, v) => {
+    asked.push([v.userId, v.after]);
+    if (v.after) return { status: 200, json: async () => ({ errors: [{ message: 'Value annotated with @ARI did not contain valid ARI: 0f0f0f0f-0000-4000-8000-000000000000' }] }) };
+    return page([{ id: `t-${v.userId.slice(-1)}`, displayName: 'Team' }], 'cursor-1');
+  };
+  const lines = [];
+  const saved = console.warn;
+  console.warn = (l) => lines.push(l);
+  try {
+    const twg = twgEnricher({ cloudId: 'c', gql });
+    assert.deepEqual((await twg.forPerson('acc-a')).teams.map((t) => t.id), ['t-a'], 'page 1 still counts');
+    assert.deepEqual((await twg.forPerson('acc-b')).teams.map((t) => t.id), ['t-b'], 'the breaker did not trip');
+    assert.deepEqual(twg.notes, [], 'Teams were read, so no "not available" note');
+  } finally { console.warn = saved; }
+  assert.equal(asked.length, 4);
+  assert.match(lines[0], /^FAULTLINE_TWG .*"page":1,"cursor":true/);
+  assert.doesNotMatch(lines.join('\n'), /acc-a|acc-b|cursor-1/, 'no ids or cursor values in the log');
+});

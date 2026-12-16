@@ -41,14 +41,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * on a site where the teams service refuses (14 Dec: 403), asking again for every owner only
  * costs time.
  */
-function failed(notes, name, message, io) {
-  logLine('FAULTLINE_TWG', { query: name, message: scrub(message) }, 'warn');
+function failed(notes, name, message, io, page = 0) {
+  logLine('FAULTLINE_TWG', { query: name, page, cursor: page > 0, message: scrub(message) }, 'warn');
+  // A later page failing is not the graph being unavailable: what page 1 gave still stands, and the
+  // next person's lookup still runs. Tripping the breaker here would blank everyone else's teams.
+  if (page > 0) return null;
   if (!notes.includes(TEAMS_NOTE)) notes.push(TEAMS_NOTE);
   if (io) io.dead = true;
   return null;
 }
 
-async function call(name, variables, notes, io) {
+async function call(name, variables, notes, io, page = 0) {
   if (io.dead) return null;
   for (let attempt = 0; attempt < 3; attempt++) {
     let res;
@@ -57,21 +60,21 @@ async function call(name, variables, notes, io) {
       res = await withTimeout(io.gql(Q[name], variables, `${PREFIX}${name}`), io.ms ?? CALL_MS, `Teamwork Graph ${name}`);
       body = await res.json().catch(() => ({}));
     } catch (e) {
-      return failed(notes, name, e?.message ?? e, io);
+      return failed(notes, name, e?.message ?? e, io, page);
     }
     const rateLimited = res.status === 429 || (body.errors ?? []).some((e) => /RATE_LIMIT/i.test(JSON.stringify(e)));
     if (rateLimited) { await sleep(400 * 2 ** attempt); continue; }
-    if (body.errors?.length) return failed(notes, name, body.errors[0].message ?? 'error', io);
+    if (body.errors?.length) return failed(notes, name, body.errors[0].message ?? 'error', io, page);
     return body.data ? Object.values(body.data)[0] : null;
   }
-  return failed(notes, name, 'rate limited', io);
+  return failed(notes, name, 'rate limited', io, page);
 }
 
 async function all(name, variables, notes, io, maxPages = 4) {
   const nodes = [];
   let after = null;
   for (let page = 0; page < maxPages; page++) {
-    const conn = await call(name, { ...variables, first: 25, after }, notes, io);
+    const conn = await call(name, { ...variables, first: 25, after }, notes, io, page);
     if (!conn) break;
     for (const e of conn.edges ?? []) if (e?.node) nodes.push(e.node);
     if (!conn.pageInfo?.hasNextPage) break;
