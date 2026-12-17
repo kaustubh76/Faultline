@@ -1,8 +1,9 @@
 # Faultline: Devpost submission text (draft)
 
 Written for the Codegeist 2026 judges (category: Apps for Software Teams). Every number below comes
-from `docs/verified.md`. Lines marked **PENDING** are filled in after the live cast run and the judge
-rehearsal. Nothing is filled in before it has been measured.
+from `docs/verified.md`. Lines marked **PENDING** are filled in once measured: the production
+installation link, the Broker in Rovo Chat (S5), the judge rehearsal, and the cast line if the cast runs
+by Fri 18, 20:00 IST. Nothing is filled in before it has been measured.
 
 ---
 
@@ -99,7 +100,8 @@ viewer (15 minutes), so nobody can learn anything from Faultline that they could
 - **Sprint answers on live data.** "Which dependencies could derail the current sprint in MOBL?"
   answers with the sprint's end date, the days left, and the one blocker that lands after it.
 - **PENDING (cast run):** the live NW Payments fault line at risk ___, with ___ as the bridge person,
-  turning Connected after a real reply.
+  turning Connected after a real reply. If the cast hasn't run by Fri 18, 20:00 IST, delete this
+  bullet; don't replace it with sample numbers.
 
 ## What we learned
 
@@ -175,5 +177,5 @@ across people). Teams shape two parts of the analysis:
 
 When the graph refuses for the whole site (no access, the service down, a timeout), Faultline asks once
 per request, falls back, and says so. An error about one person skips that person only (16 Dec).
-**PENDING:** on our demo site the graph answers, but no Atlassian Team is linked to a space yet, so MOBL's
-story runs on the Team field. Re-measure after the cast before this line ships.
+On our demo site the graph answers, but no Atlassian Team is linked to a space, so the stories run on the
+Team field and on spaces, and the answers say so.
