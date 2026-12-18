@@ -120,12 +120,12 @@ modules:
           title: Blocking work item
           type: string
           required: true
-          description: Key of the work item that blocks.
+          description: Key of the work item that blocks. If unsure which side blocks, either order works.
         toKey:
           title: Blocked work item
           type: string
           required: true
-          description: Key of the work item that is blocked.
+          description: Key of the work item that is blocked. If unsure which side blocks, either order works.
   rovo:mcp:
     - key: faultline-mcp
       name: Faultline

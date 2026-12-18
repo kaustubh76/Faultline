@@ -69,11 +69,43 @@ test('bridges: one record each, followed up by listing the prefix', async () => 
     const again = await openBridgeView({ from: idn, to: pay }, { client: jira.as('arjun'), kv, twg: null });
     assert.equal(again.already, true, 'a second click does not comment twice');
 
+    const swapped = await openBridgeView({ from: pay, to: idn }, { client: jira.as('arjun'), kv, twg: null });
+    assert.equal(swapped.already, true, 'the keys in the other order find the same bridge');
+
     kv.m.set('bridge:X-1__Y-1', { from: 'X-1', to: 'Y-1', status: 'connected', openedAt: '2026-12-01T00:00:00Z' });
     const report = await checkBridges(Date.now() + 49 * 3600 * 1000, { client: jira.admin, kv });
     assert.deepEqual(report.map((r) => r.id), [`${idn}__${pay}`], 'only open bridges are followed up');
     assert.equal(report[0].action, 'nudge');
     assert.equal(kv.m.get(`bridge:${idn}__${pay}`).status, 'nudged');
+  } finally {
+    jira.server.close();
+  }
+});
+
+test('bridges: the two keys may come in either order; the dependency decides which side blocks', async () => {
+  const jira = await seededJira();
+  try {
+    const kv = memoryKv();
+    const pay = jira.keyOf('Move ledger writes to idempotency keys');
+    const idn = jira.keyOf('Rotating refresh tokens (token refresh v2)');
+    const count = (k) => (jira.state.comments.get(k) ?? []).length;
+    const plain = (k) => jira.state.comments.get(k).at(-1).body.content
+      .flatMap((p) => p.content).map((n) => n.text ?? n.attrs?.text ?? '').join('');
+    const [p0, i0] = [count(pay), count(idn)];
+
+    // Asked the wrong way round, as an agent told to "bridge PAY and IDN" might: IDN blocks PAY.
+    const res = await openBridgeView({ from: pay, to: idn }, { client: jira.as('arjun'), kv, twg: null });
+    assert.equal(res.ok, true);
+    assert.deepEqual([res.bridge.from, res.bridge.to], [idn, pay], "kept in the dependency's own direction");
+    assert.ok(kv.m.has(`bridge:${idn}__${pay}`));
+    assert.equal(kv.m.has(`bridge:${pay}__${idn}`), false);
+    assert.deepEqual([count(idn) - i0, count(pay) - p0], [1, 1], 'one comment on each side');
+    assert.match(plain(idn), new RegExp(`^Faultline: ${pay} depends on this work\\.`), 'the blocker hears who depends on it');
+    assert.match(plain(pay), new RegExp(`^Faultline: this work depends on ${idn}\\.`), 'the blocked side hears what it waits on');
+
+    const again = await openBridgeView({ from: idn, to: pay }, { client: jira.as('arjun'), kv, twg: null });
+    assert.equal(again.already, true);
+    assert.deepEqual([count(idn) - i0, count(pay) - p0], [1, 1], 'and never comments twice');
   } finally {
     jira.server.close();
   }

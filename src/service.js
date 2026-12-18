@@ -164,16 +164,22 @@ async function computeView({ client, jql, twg, budget, nowMs, site = null, filte
   return applyWindow(view, snapshot, filter, { now: nowMs, epic });
 }
 
-/** Open a bridge as the user and keep its record for the follow-up loop. */
+/**
+ * Open a bridge as the user and keep its record for the follow-up loop. The two keys may come in
+ * either order (an agent asked to "bridge MOBL-4 and MOBL-8" can swap them): the dependency's own
+ * direction decides which side blocks, and the record is kept under that direction.
+ */
 export async function openBridgeView({ from, to, cloudId }, { client = forgeClient('user'), kv = store, twg = enricher(cloudId) } = {}) {
   checkKey(from); checkKey(to);
   const { snapshot } = await collect({ client, jql: `key in (${from},${to})`, twg, budget: BUDGETS.panel });
-  const fault = analyse(snapshot).requirements.find((r) => r.from === from && r.to === to);
-  if (!fault) return { ok: false, message: `No open dependency from ${from} to ${to}.` };
-  const existing = await kv.get(bridgeKey(from, to));
+  const { requirements } = analyse(snapshot);
+  const fault = requirements.find((r) => r.from === from && r.to === to)
+    ?? requirements.find((r) => r.from === to && r.to === from);
+  if (!fault) return { ok: false, message: `No open dependency between ${from} and ${to}.` };
+  const existing = await kv.get(bridgeKey(fault.from, fault.to));
   if (existing && existing.status !== 'stale') return { ok: true, already: true, bridge: existing };
   const bridge = await postBridge(client, snapshot, fault);
-  await kv.set(bridgeKey(from, to), bridge);
+  await kv.set(bridgeKey(fault.from, fault.to), bridge);
   return { ok: true, bridge };
 }
 
