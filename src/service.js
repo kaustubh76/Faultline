@@ -42,7 +42,7 @@ export const merge = (notes, twg) => {
   if (all.includes(TEAM_FIELD_NOTE) || all.includes(TEAM_FIELD_AND_LINKED_NOTE)) return all.filter((n) => n !== TEAMS_SKIPPED);
   return all.includes(TEAMS_SKIPPED) ? all.filter((n) => n !== NO_LINKED_TEAMS && n !== SOME_LINKED_TEAMS) : all;
 };
-const bridgeSummary = (b) => ({ from: b.from, to: b.to, status: b.status, openedAt: b.openedAt, connectedAt: b.connectedAt ?? null });
+const bridgeSummary = (b) => ({ from: b.from, to: b.to, status: b.status, openedAt: b.openedAt, connectedAt: b.connectedAt ?? null, ...(b.agenda ? { agenda: b.agenda } : {}) });
 
 /** Work item panel: live, small scope, as the user. */
 export async function issueView({ key, cloudId }, { client = forgeClient('user'), kv = store, twg = enricher(cloudId) } = {}) {
@@ -169,7 +169,7 @@ async function computeView({ client, jql, twg, budget, nowMs, site = null, filte
  * either order (an agent asked to "bridge MOBL-4 and MOBL-8" can swap them): the dependency's own
  * direction decides which side blocks, and the record is kept under that direction.
  */
-export async function openBridgeView({ from, to, cloudId }, { client = forgeClient('user'), kv = store, twg = enricher(cloudId) } = {}) {
+export async function openBridgeView({ from, to, cloudId, agenda = null }, { client = forgeClient('user'), kv = store, twg = enricher(cloudId) } = {}) {
   checkKey(from); checkKey(to);
   const { snapshot } = await collect({ client, jql: `key in (${from},${to})`, twg, budget: BUDGETS.panel });
   const { requirements } = analyse(snapshot);
@@ -178,7 +178,7 @@ export async function openBridgeView({ from, to, cloudId }, { client = forgeClie
   if (!fault) return { ok: false, message: `No open dependency between ${from} and ${to}.` };
   const existing = await kv.get(bridgeKey(fault.from, fault.to));
   if (existing && existing.status !== 'stale') return { ok: true, already: true, bridge: existing };
-  const bridge = await postBridge(client, snapshot, fault);
+  const bridge = await postBridge(client, snapshot, fault, undefined, { agenda });
   await kv.set(bridgeKey(fault.from, fault.to), bridge);
   return { ok: true, bridge };
 }

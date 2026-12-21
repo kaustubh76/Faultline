@@ -17,7 +17,24 @@ const SITUATION = {
 /** One sentence on the owners' situation, by state: no names, no counts. */
 export const situation = (state) => SITUATION[state] ?? SITUATION.gap;
 
-export function bridgeComment({ fault, peopleById, otherKey, due }) {
+export const AGENDA_MAX = 200;
+/**
+ * The bridge brief: what the two owners need to settle, and by when, as the agent drafted it and the
+ * person confirmed it. One line of plain text (it is posted as a text node, so it cannot mention or
+ * link anyone), at most AGENDA_MAX characters, cut at a word. Null when there is nothing to say.
+ */
+export function cleanAgenda(text) {
+  let s = String(text ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  s = s.replace(/^(to settle|agenda)\s*:\s*/i, '').trim();
+  if (!s) return null;
+  if (s.length > AGENDA_MAX) {
+    const cut = s.slice(0, AGENDA_MAX - 1);
+    s = `${cut.slice(0, cut.lastIndexOf(' ') > 120 ? cut.lastIndexOf(' ') : cut.length).replace(/[\s,;:.-]+$/, '')}…`;
+  }
+  return s;
+}
+
+export function bridgeComment({ fault, peopleById, otherKey, due, agenda = null }) {
   const a = peopleById.get(fault.a);
   const b = peopleById.get(fault.b);
   const bridge = fault.broker ? peopleById.get(fault.broker.id) : null;
@@ -40,7 +57,10 @@ export function bridgeComment({ fault, peopleById, otherKey, due }) {
   who.forEach((p, i) => { ask.push(mention(p)); ask.push(text(i < who.length - 2 ? ', ' : i === who.length - 2 ? ' and ' : '. ')); });
   if (bridge) ask.push(text(`${bridge.name} has worked with both sides and can broker it. `));
   ask.push(text('Faultline will check back in two days.'));
-  return { type: 'doc', version: 1, content: [{ type: 'paragraph', content: line }, { type: 'paragraph', content: ask }] };
+  const content = [{ type: 'paragraph', content: line }, { type: 'paragraph', content: ask }];
+  const brief = cleanAgenda(agenda);
+  if (brief) content.push({ type: 'paragraph', content: [{ type: 'text', text: 'To settle: ', marks: [{ type: 'strong' }] }, text(brief)] });
+  return { type: 'doc', version: 1, content };
 }
 
 /** Humans on the two sides: the owners, or the accountable human for agent-owned work. */
@@ -51,12 +71,13 @@ export function bridgeParties(fault, peopleById) {
   return { a, b };
 }
 
-export async function openBridge(client, snapshot, fault, nowIso = new Date().toISOString()) {
+export async function openBridge(client, snapshot, fault, nowIso = new Date().toISOString(), { agenda = null } = {}) {
   const peopleById = new Map(snapshot.people.map((p) => [p.id, p]));
+  const brief = cleanAgenda(agenda);
   // Posted as the person who clicked, and they @mention the other owner, so the follow-up
   // loop must ignore these exact comments or it would count them as contact.
-  const c1 = await addComment(client, fault.from, bridgeComment({ fault, peopleById, otherKey: fault.to, due: fault.due }));
-  const c2 = await addComment(client, fault.to, bridgeComment({ fault, peopleById, otherKey: fault.from, due: fault.due }));
+  const c1 = await addComment(client, fault.from, bridgeComment({ fault, peopleById, otherKey: fault.to, due: fault.due, agenda: brief }));
+  const c2 = await addComment(client, fault.to, bridgeComment({ fault, peopleById, otherKey: fault.from, due: fault.due, agenda: brief }));
   const { a, b } = bridgeParties(fault, peopleById);
   // Each owner watches the other side, so a slip there reaches them. Needs "Manage watchers";
   // without it the bridge still works, the record just says watchers were not added.
@@ -72,6 +93,7 @@ export async function openBridge(client, snapshot, fault, nowIso = new Date().to
     names: { [a]: names[a], [b]: names[b], ...(fault.broker ? { [fault.broker.id]: names[fault.broker.id] } : {}) },
     openedAt: nowIso,
     status: 'open',
+    ...(brief ? { agenda: brief } : {}),
     ownCommentIds: [c1?.id, c2?.id].filter(Boolean).map(String),
     watchersAdded,
   };

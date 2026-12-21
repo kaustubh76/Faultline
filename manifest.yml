@@ -164,6 +164,14 @@ modules:
           type: string
           required: true
           description: Key of the work item that is blocked. If unsure which side blocks, either order works.
+        agenda:
+          title: What to settle
+          type: string
+          required: false
+          description: One sentence, at most 200 characters, on what the two owners need to agree and by
+            when, drafted from the work item titles and the deadline, for example "Agree the refresh-token
+            format PAY-142 relies on before the Identity 3.2 release on 16 Dec". About the work, never about
+            people. Posted in both comments as "To settle". Leave empty if unsure.
   rovo:mcp:
     - key: faultline-mcp
       name: Faultline

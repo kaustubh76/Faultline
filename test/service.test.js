@@ -110,3 +110,28 @@ test('bridges: the two keys may come in either order; the dependency decides whi
     jira.server.close();
   }
 });
+
+test('bridges: the brief travels from the agent to both comments, the record and "did it work?" (21 Dec)', async () => {
+  const jira = await seededJira();
+  try {
+    const kv = memoryKv();
+    const pay = jira.keyOf('Move ledger writes to idempotency keys');
+    const idn = jira.keyOf('Rotating refresh tokens (token refresh v2)');
+    const agenda = 'Agree the refresh-token format the ledger relies on, before the Identity release.';
+    const res = await openBridgeView({ from: idn, to: pay, agenda }, { client: jira.as('arjun'), kv, twg: null });
+    assert.equal(res.bridge.agenda, agenda);
+    assert.equal(kv.m.get(`bridge:${idn}__${pay}`).agenda, agenda, 'kept for the follow-up loop');
+    for (const k of [idn, pay]) assert.match(JSON.stringify(jira.state.comments.get(k).at(-1).body), /To settle: /);
+    // A second request with a different brief opens nothing and changes nothing.
+    const again = await openBridgeView({ from: idn, to: pay, agenda: 'something else' }, { client: jira.as('arjun'), kv, twg: null });
+    assert.equal(again.already, true);
+    assert.equal(again.bridge.agenda, agenda);
+    // "Did it work?": the view's open bridges carry the brief, so the Broker can say what was to be settled.
+    const view = await spaceView({ projectKey: pay.split('-')[0], accountId: jira.accountOf('arjun'), force: true }, { client: jira.as('arjun'), kv, twg: null });
+    const listed = view.bridges.find((b) => b.from === idn && b.to === pay);
+    assert.equal(listed?.agenda, agenda);
+    assert.equal(listed.status, 'open');
+  } finally {
+    jira.server.close();
+  }
+});

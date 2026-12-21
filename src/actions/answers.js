@@ -4,12 +4,29 @@
  * space page's coding-agent preview, so all three say the same thing.
  */
 import { analyse, whoToTalkTo, deadlineText, OPEN_RISK, HIGH_RISK } from '../engine/faultline.js';
+import { clip } from '../summary.js';
 
 const pct = (x) => `${Math.round(x * 100 + 1e-9)}%`; // 0.575 * 100 is 57.4999… in floating point
 const verb = (type) => (type === 'relates' ? 'relates to' : 'blocks');
 export const SAMPLE_NOTE = 'Sample data: Northwind Pay, a fictional org that ships with Faultline. Not your Jira.';
 
 export const MINE_SCOPE = 'Your open work items and what they depend on, in every space you can see.';
+
+/** The titles of a dependency's two work items, keyed by key (only the ones we know). */
+const titlesOf = (f) => Object.fromEntries([[f.from, f.fromTitle], [f.to, f.toTitle]].filter(([, t]) => t));
+
+/**
+ * Where teams need each other most and talk least: the team pairs with fault lines, the most
+ * uncovered dependency weight first. Conway's law at the level of the org, for "which teams need to talk?".
+ */
+export function teamSeams(teamMatrix = [], n = 3) {
+  return teamMatrix
+    .filter((c) => c.gap === 'fault')
+    .map((c) => ({ c, open: c.required * (1 - (c.coverage ?? 0)) }))
+    .sort((x, y) => y.open - x.open || y.c.links - x.c.links)
+    .slice(0, n)
+    .map(({ c }) => ({ teams: c.names.join(' ↔ '), dependencies: c.links, covered: pct(c.coverage ?? 0) }));
+}
 
 /** find-fault-lines, from a summarise() view. Lists open fault lines only (risk 30+). */
 export function faultLinesAnswer(view, { space = null, sample = false, mine = false } = {}) {
@@ -31,6 +48,7 @@ export function faultLinesAnswer(view, { space = null, sample = false, mine = fa
     computedAt: view.computedAt,
     faultLines: open.slice(0, 8).map((f) => ({
       dependency: `${f.from} ${verb(f.linkType)} ${f.to}`,
+      titles: titlesOf(f),
       risk: f.risk,
       state: f.state,
       due: f.due,
@@ -45,6 +63,7 @@ export function faultLinesAnswer(view, { space = null, sample = false, mine = fa
       bridge: f.bridge,
       ...(f.state === 'agent-owned' ? { accountableHuman: f.steward ?? 'not known yet' } : {}),
     })),
+    teamSeams: teamSeams(view.teamMatrix),
     openBridges: view.bridges ?? [],
     notes: view.notes ?? [],
   };
@@ -72,14 +91,17 @@ export function windowAnswer(w, { space = null, mine = false, lateBlockers = 0 }
 export function coordinationAnswer(snapshot, key, opts = {}) {
   const r = analyse(snapshot, opts);
   const name = (id) => snapshot.people.find((p) => p.id === id)?.name ?? 'Unassigned';
+  const title = (k) => clip(snapshot.workItems.find((w) => w.key === k)?.summary);
   const dependencies = r.requirements
     .filter((q) => q.from === key || q.to === key)
     .sort((x, y) => y.risk - x.risk)
     .map((q) => {
       const fault = r.faultLines.find((f) => f.from === q.from && f.to === q.to);
+      const other = q.from === key ? q.to : q.from;
       return {
         dependency: `${q.from} ${verb(q.link.type)} ${q.to}`,
-        otherSide: q.from === key ? q.to : q.from,
+        otherSide: other,
+        otherSideTitle: title(other),
         owners: [name(q.a), name(q.b)],
         coordination: q.state,
         risk: q.risk,
@@ -94,6 +116,7 @@ export function coordinationAnswer(snapshot, key, opts = {}) {
   const open = dependencies.filter((d) => d.open).length;
   return {
     workItem: key,
+    title: title(key),
     summary: dependencies.length ? `${open} of ${dependencies.length} dependencies need attention.` : `${key} has no dependencies.`,
     dependencies,
   };
@@ -127,8 +150,9 @@ export function agentVerdict(key, consult) {
 /** who-to-talk-to: the people to consult before changing a work item, riskiest first. */
 export function consultAnswer(snapshot, key, opts = {}) {
   // `accountable` is only for agent-owned work: on a person's work a null read as "no owner known".
+  const title = (k) => clip(snapshot.workItems.find((w) => w.key === k)?.summary);
   const consult = whoToTalkTo(snapshot, [key], opts)
     .sort((a, b) => b.risk - a.risk)
-    .map(({ accountable, ...o }) => (o.ownerIsAgent ? { ...o, accountable: accountable ?? 'not known yet' } : o));
-  return { workItem: key, consult, verdict: agentVerdict(key, consult.map((o) => (o.accountable === 'not known yet' ? { ...o, accountable: null } : o))) };
+    .map(({ accountable, ...o }) => ({ ...o, title: title(o.workItem), ...(o.ownerIsAgent ? { accountable: accountable ?? 'not known yet' } : {}) }));
+  return { workItem: key, title: title(key), consult, verdict: agentVerdict(key, consult.map((o) => (o.accountable === 'not known yet' ? { ...o, accountable: null } : o))) };
 }

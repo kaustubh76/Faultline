@@ -48,5 +48,7 @@ export function nudgeComment(bridge, names) {
   const lead = bridge.broker
     ? [m(bridge.broker), t(`, two days ago Faultline suggested you connect `), m(bridge.a), t(' and '), m(bridge.b), t(` about ${bridge.from} blocking ${bridge.to}. They haven't been in touch on either work item yet. Could you make the introduction?`)]
     : [m(bridge.a), t(' and '), m(bridge.b), t(`: a reminder that ${bridge.from} blocks ${bridge.to} and you haven't been in touch yet. A 15-minute sync now is cheaper than a surprise later.`)];
+  // The brief the owners agreed to settle, when the bridge had one.
+  if (bridge.agenda) lead.push(t(` To settle: ${bridge.agenda}`));
   return { type: 'doc', version: 1, content: [{ type: 'paragraph', content: lead }] };
 }

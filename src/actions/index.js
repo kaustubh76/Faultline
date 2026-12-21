@@ -88,8 +88,13 @@ export const whoToTalkTo = action('who-to-talk-to', async (p, ctx) => {
 
 export const openBridge = action('open-bridge', async (p, ctx) => {
   if (isSample(p)) return { error: 'The sample org is fictional, so there is nothing to comment on. Open a bridge on a real work item.' };
-  const res = await openBridgeView({ from: checkKey(upper(p.fromKey)), to: checkKey(upper(p.toKey)), cloudId: ctx.cloudId });
+  const res = await openBridgeView({ from: checkKey(upper(p.fromKey)), to: checkKey(upper(p.toKey)), cloudId: ctx.cloudId, agenda: p.agenda ?? null });
   return res.ok
-    ? { opened: !res.already, alreadyOpen: !!res.already, commentedOn: [res.bridge.from, res.bridge.to], followUp: 'Faultline checks back in two days.' }
+    ? {
+      opened: !res.already, alreadyOpen: !!res.already, commentedOn: [res.bridge.from, res.bridge.to],
+      // What the comments say needs settling (as posted, or as posted the first time).
+      ...(res.bridge.agenda ? { agenda: res.bridge.agenda } : {}),
+      followUp: 'Faultline checks back in two days.',
+    }
     : { error: res.message };
 });

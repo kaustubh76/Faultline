@@ -2,14 +2,22 @@
 
 const JIRA_CHANNELS = ['comment', 'mention'];
 const round = (x, d = 2) => +Number(x ?? 0).toFixed(d);
+/** A work item title, one line, at most 80 characters. */
+export const clip = (t, n = 80) => {
+  const s = String(t ?? '').replace(/\s+/g, ' ').trim();
+  return s ? (s.length > n ? `${s.slice(0, n - 1)}…` : s) : null;
+};
 
 /** Compact, display-ready result (also what gets stored; keep it well under 240 KB). */
 export function summarise(snapshot, result, notes, extra = {}) {
   const name = new Map(snapshot.people.map((p) => [p.id, p.name]));
   const team = new Map(snapshot.teams.map((t) => [t.id, t.name]));
   const fromGraph = new Set(snapshot.teams.filter((t) => t.source === 'graph').map((t) => t.id));
+  // Work item titles, so people and agents read "MOBL-4 User Interface Revisions", not a bare key.
+  const title = new Map((snapshot.workItems ?? []).map((w) => [w.key, clip(w.summary)]));
   const common = (r) => ({
     from: r.from, to: r.to, due: r.due, crossTeam: r.crossTeam,
+    fromTitle: title.get(r.from) ?? null, toTitle: title.get(r.to) ?? null,
     fromTeam: team.get(r.fromTeam) ?? r.fromTeam, toTeam: team.get(r.toTeam) ?? r.toTeam,
     fromTeamId: r.fromTeam, toTeamId: r.toTeam,
     linkType: r.link?.type ?? 'blocks',
