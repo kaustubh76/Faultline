@@ -56,7 +56,7 @@ Where it shows up:
 | **Space page** (a Faultline tab in every software space) | The two-layer team map, the fault lines with "why this risk", bridges, "My work", Copy summary for standup, a Sample org |
 | **Work item panel** | This work item's dependencies, their state and bridge status |
 | **Faultline Broker** (Rovo agent) | "Which dependencies could derail the current sprint?", "What in the backlog depends on another team?", "Is anything overdue that blocks epic MOBL-2?" |
-| **MCP tools** (Claude Code, Cursor) | `who-to-talk-to` before an agent changes code for a work item, plus `check-coordination` and `find-fault-lines`. An open-source `SKILL.md` makes the agent ask first. |
+| **MCP tools** (Claude Code, Cursor) | `who-to-talk-to` before an agent changes code for a work item, plus `check-coordination` and `find-fault-lines`, and `open-bridge` only after the developer says yes. An open-source `SKILL.md` makes the agent ask first. |
 | **New-link trigger** | When someone adds a risky cross-team blocks link, one short comment on it. Nothing for low-risk, same-team or relates links. |
 
 **Privacy is a feature.** Faultline reports on dependencies, never ranks people, and shows only the
@@ -66,8 +66,8 @@ viewer (15 minutes), so nobody can learn anything from Faultline that they could
 ## How we built it
 
 - **Forge, Runs on Atlassian eligible:** Custom UI space page, UI Kit issue panel, a Rovo agent with
-  three read actions and one write action, `rovo:mcp` exposing the same actions as MCP tools, a
-  product trigger, an hourly scheduled trigger, and Forge KVS.
+  three read actions, one write action and three Rovo skills, `rovo:mcp` exposing the same four actions
+  as MCP tools, a product trigger, an hourly scheduled trigger, and Forge KVS.
 - **Engine:** pure JavaScript with no I/O, so the same code runs in Forge functions, in tests and in the
   public demo. Recency-decayed ties, two-hop bridge people, and an accountable human for work an AI
   agent owns.
@@ -75,7 +75,7 @@ viewer (15 minutes), so nobody can learn anything from Faultline that they could
   right direction, and clone links don't count), the Sprint and Team fields, and unreleased versions.
 - **Sprint, backlog and epic views** as one JQL window each, with "lands after the sprint ends" and
   "already overdue" flags.
-- **Tested end to end:** 153 tests in 23 suites, including a mock Jira REST server that the real data
+- **Tested end to end:** 166 tests in 24 suites, including a mock Jira REST server that the real data
   layer, service and bridge code run against, and a headless-Chrome suite that clicks through the real
   page bundle.
 
@@ -168,9 +168,18 @@ sprint in MOBL?"
   your own work, the current or next sprint, the backlog, an epic), `check-coordination` and
   `who-to-talk-to` (one work item), and `open-bridge`. The prompt forbids inventing people, counts or
   risks, and the answers carry their own evidence and deadline source ("Sprint 24 ends 22 Dec").
-- **One write, behind consent.** `open-bridge` is the only action that changes Jira. It runs only after
-  the person confirms, accepts the two keys in either order, and never opens a second bridge on the
-  same pair.
+- **Three Rovo skills** (`rovo:skill`), each with its own instructions and a reference of the answer
+  fields built from real answers:
+  - `check-dependencies-before-work`: before someone starts or changes a work item, who to talk to,
+    the risk, the bridge person and a next step. With a work item open in Jira, no key is needed.
+  - `review-sprint-coordination`: a space, sprint, backlog, epic or "my work" review that leads with
+    what could derail the sprint or epic.
+  - `open-a-bridge`: only after a yes, never on sample data, one bridge per confirmation.
+
+  **PENDING:** the skills seen in Rovo Studio for other agents to reuse.
+- **One write, behind consent.** `open-bridge` is the only action that changes Jira, from Rovo or from
+  MCP. It runs only after the person confirms, accepts the two keys in either order, and never opens a
+  second bridge on the same pair.
 - **Agents as owners of work.** When the other side of a dependency is owned by an AI agent, the Broker
   doesn't ask you to talk to a bot. It names the accountable human instead.
 - **Planning-aware.** It knows which blockers land after the sprint ends, which are already overdue,
@@ -192,6 +201,8 @@ three questions, and the first bridge opened from Rovo landing on MOBL-4 and MOB
 - Faultline's skill makes Claude Code call `who-to-talk-to` before it plans anything.
 - The answer: MOBL-40, owned by Mitch Davis, blocks this work; the risk; the sprint ends on 22 Dec; and
   the contract to confirm with him. Claude asks before writing a line of code.
+- When the gap is risky (70 or more), Claude offers to open a bridge, and opens it only after the
+  developer says yes: one comment on both work items, both owners tagged.
 - **A second use case**, sprint planning from the terminal: "What in MOBL's backlog isn't ready for the
   next sprint?" The tools compare each backlog item's blocker date with the sprint's end date.
 
@@ -199,16 +210,17 @@ three questions, and the first bridge opened from Rovo landing on MOBL-4 and MOB
 - **A new kind of context for coding agents.** Agents multiply how fast code changes, but they never
   attend a standup. Faultline gives them the one thing the code can't tell them: which humans need to
   talk first.
-- **Tools designed for agents, not screens.** Three read tools served by `rovo:mcp` (the same Forge
-  actions as the Broker, so both always agree):
+- **Tools designed for agents, not screens.** Four tools served by `rovo:mcp`, the same Forge actions
+  as the Broker, so both always agree. Three read, and `open-bridge` writes:
   - narrow inputs;
   - structured output: `coordination` (direct, via-broker, gap, agent-owned, unowned, same-person),
     `risk` 0–100, `deadline` with its source, `workStarted`, `accountable` for agent-owned work, and a
     one-line `verdict`;
   - refusals as errors ("MOBL-999 doesn't exist, or you can't see it."), never an empty answer that
     reads as "no dependencies".
-- **Read-only on purpose.** A coding agent can look, never post. Writing to Jira stays with the
-  Broker, after a person confirms.
+- **Writes only on a yes.** The three reads are free to call. `open-bridge` is offered by the skill
+  only after a gap at risk 70 or more, and called only after the developer agrees. The agent never
+  posts to Jira on its own. **PENDING:** `open-bridge` over MCP seen on production.
 - **Safe by construction.** OAuth 2.1 as the developer, computed live as that person, nothing stored for
   MCP calls, and no servers outside Atlassian (Runs on Atlassian eligible).
 - **An open-source skill** (`skills/faultline/SKILL.md`) that turns the tools into a habit: before
@@ -274,8 +286,10 @@ demo owners yet (checked 21 Dec), so we didn't ship a signal we couldn't show.
 
 Faultline is a Forge app (Runs on Atlassian eligible, `nodejs26.x`) for Jira. A Custom UI space page and
 a UI Kit work item panel call a Forge resolver. A Rovo agent, Faultline Broker, has four Forge actions:
-three reads, and `open-bridge`, which writes only after the person confirms. `rovo:mcp` exposes the three
-reads as MCP tools for Claude Code and Cursor. A product trigger on new issue links and an hourly
+three reads, and `open-bridge`, which writes only after the person confirms, and three Rovo skills
+(`rovo:skill`) that package them for work items, sprint reviews and bridges. `rovo:mcp` exposes the same
+four actions as MCP tools for Claude Code and Cursor; the open-source skill calls `open-bridge` only after
+the developer says yes. A product trigger on new issue links and an hourly
 scheduled trigger close the loop, and Forge KVS keeps per-viewer results for 15 minutes plus the bridge
 records. Every read goes to Jira's REST API as the person asking. Atlassian Teams come from the Teamwork
 Graph's curated queries (`atlassianTeamsBySpace`, `atlassianUserInTeams`), also as the user, with paging,
