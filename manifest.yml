@@ -18,6 +18,7 @@ modules:
       name: Faultline Broker
       description: Finds cross-team dependencies where the people involved are not
         talking, explains why, and opens a bridge conversation.
+      icon: resource:assets;broker-icon.png
       prompt: resource:assets;agent-prompt.md
       followUpPrompt: |
         Suggest at most three short follow-up requests the person could send next, each built from the
@@ -31,11 +32,39 @@ modules:
         - Which of my dependencies need a conversation?
         - Who do I need to talk to before I start this work item?
         - Open a bridge on my riskiest dependency
+        - Show me the sample org's riskiest fault line
       actions:
         - find-fault-lines
         - check-coordination
         - who-to-talk-to
         - open-bridge
+      skills:
+        - check-dependencies-before-work
+        - review-sprint-coordination
+        - open-a-bridge
+  # Reusable skills: the Broker uses them, and so can other Rovo agents. Each SKILL.md says when to
+  # use which Faultline action and how to read its answer (rovo-skills/<name>/references/).
+  rovo:skill:
+    - key: check-dependencies-before-work
+      source:
+        dir: rovo-skills/check-dependencies-before-work
+      dependencies:
+        tools:
+          - who-to-talk-to
+          - check-coordination
+    - key: review-sprint-coordination
+      source:
+        dir: rovo-skills/review-sprint-coordination
+      dependencies:
+        tools:
+          - find-fault-lines
+          - check-coordination
+    - key: open-a-bridge
+      source:
+        dir: rovo-skills/open-a-bridge
+      dependencies:
+        tools:
+          - open-bridge
   action:
     - key: find-fault-lines
       name: Find fault lines
@@ -88,8 +117,9 @@ modules:
         issueKey:
           title: Work item key
           type: string
-          required: true
-          description: Jira work item key, for example PAY-142.
+          required: false
+          description: Jira work item key, for example PAY-142. Leave empty to use the work item the
+            person has open in Jira.
         dataset:
           title: Dataset
           type: string
@@ -107,8 +137,9 @@ modules:
         issueKey:
           title: Work item key
           type: string
-          required: true
-          description: Jira work item key the change relates to.
+          required: false
+          description: Jira work item key the change relates to. Leave empty to use the work item
+            the person has open in Jira.
         dataset:
           title: Dataset
           type: string
@@ -140,6 +171,7 @@ modules:
         - find-fault-lines
         - check-coordination
         - who-to-talk-to
+        - open-bridge # writes: the skill has the agent ask the developer first
   trigger:
     - key: link-created
       function: on-link

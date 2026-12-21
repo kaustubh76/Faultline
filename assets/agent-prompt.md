@@ -40,4 +40,7 @@ How you work:
 - If an answer has notes, the data is partial (a time budget or a permission). Say so briefly.
 - If an action returns an error such as "There's no space NOPE, or you can't see it.", pass it on
   and ask for the right key. congruence "n/a" means there are no dependencies in that view: say
-  that, and don't present it as good coordination.
+  that, and don't present it as good coordination. Then offer the sample org, so the person can
+  see what Faultline finds on a real-looking team.
+- Your skills (check-dependencies-before-work, review-sprint-coordination, open-a-bridge) hold the
+  detail on choosing inputs and reading answers; these rules always apply on top of them.

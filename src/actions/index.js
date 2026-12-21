@@ -65,16 +65,23 @@ export const findFaultLines = action('find-fault-lines', async (p, ctx) => {
   return faultLinesAnswer(await myView(who, deps), { mine: true }); // no space at all: the asker's own work
 });
 
+/**
+ * The work item an action is about: the key given, or else the work item the person has open in
+ * Jira (Rovo passes it as context). Rovo can send an optional input as "" rather than leaving it
+ * out, so an empty key falls back too.
+ */
+export const issueKeyOf = (p, ctx = {}) => upper(String(p?.issueKey ?? '').trim() || ctx.jira?.issueKey);
+
 export const checkCoordination = action('check-coordination', async (p, ctx) => {
   if (isSample(p)) return sampleCoordination(p.issueKey);
-  const key = checkKey(upper(p.issueKey ?? ctx.jira?.issueKey));
+  const key = checkKey(issueKeyOf(p, ctx));
   const { snapshot, notes } = await itemSnapshot({ key, cloudId: ctx.cloudId });
   return { ...coordinationAnswer(snapshot, key), notes };
 });
 
 export const whoToTalkTo = action('who-to-talk-to', async (p, ctx) => {
   if (isSample(p)) return sampleConsult(p.issueKey);
-  const key = checkKey(upper(p.issueKey ?? ctx.jira?.issueKey));
+  const key = checkKey(issueKeyOf(p, ctx));
   const { snapshot, notes } = await itemSnapshot({ key, cloudId: ctx.cloudId });
   return { ...consultAnswer(snapshot, key), notes };
 });

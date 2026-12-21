@@ -16,7 +16,8 @@ is computed as you, so it only uses what you can see.
 
 1. An Atlassian admin installs Faultline, then turns on its tools in Atlassian Administration:
    **Apps > Sites > your site > Connected apps > Faultline > Tools** (off by default; MCP also
-   needs Rovo on the site).
+   needs Rovo on the site). Until then, the client reports that an admin must enable external
+   MCP access for the app.
 2. Add the app's MCP endpoint to your agent. In Claude Code, in the folder you work in:
 
 ```bash
@@ -45,6 +46,7 @@ The names below are the tool keys; call whichever form your client lists.
 | `who-to-talk-to` | `issueKey` | Before writing code for a work item: who owns each dependency, whether you are in contact, risk, a bridge person, and a one-line `verdict` |
 | `check-coordination` | `issueKey` | One work item's dependencies, with an explanation for each |
 | `find-fault-lines` | `projectKey`, `scope`, `sprint`, `epic` (all optional) | A space-wide view: congruence score and the open fault lines (risk 30+). `scope: "mine"` (or no space at all) covers the developer's own open work items, across spaces. `sprint: "current"`, `"next"` or `"backlog"` narrows it to a sprint or the backlog (with a space, or `scope: "mine"`); `epic: "PROJ-12"` to an epic and its children |
+| `open-bridge` | `fromKey`, `toKey` (either order) | **Writes to Jira.** Only after the developer says yes: comments on both work items as them, mentions both owners and the bridge person, and proposes a 15-minute sync. Faultline follows up by itself |
 
 Every read tool also takes `dataset: "sample"` to answer from Northwind Pay, a fictional sample
 org that ships with Faultline (try `PAY-142`). Answers from it say so; never present them as real.
@@ -64,8 +66,13 @@ org that ships with Faultline (try `PAY-142`). Answers from it say so; never pre
    - `"via-broker"`: they only connect through someone else. Mention the bridge.
    - `deadline` says when the dependency bites and why ("Sprint 12 ends 2026-12-18 (APP-1)");
      `workStarted: true` means the blocked work has already begun. Both make it more urgent.
-3. Ask whether to continue, then proceed. Never block on a low-risk item.
-4. If the change touches an interface the other work item depends on (an API, a schema, a token
+3. On a `"gap"` or `"via-broker"` with `risk >= 70`, offer to open a bridge: "Want me to open a
+   bridge on IDN-77 and PAY-142? I'd comment on both work items, as you, to propose a 15-minute
+   sync." Call `open-bridge` with the two keys **only after the developer says yes**, then say
+   which work items got the comment (`commentedOn`). `alreadyOpen: true` means a bridge was already
+   open and nothing new was posted. Never on the sample (`dataset: "sample"`): it is fictional.
+4. Ask whether to continue, then proceed. Never block on a low-risk item.
+5. If the change touches an interface the other work item depends on (an API, a schema, a token
    format), add that to the note: it is the thing to confirm with the other owner.
 
 ## Before you pull a backlog item into the sprint
@@ -103,8 +110,8 @@ the parts that don't depend on it?"
 ## Rules
 
 - Talk about the dependency and the work, never judge or rank people.
-- Do not call `open-bridge` from a coding agent; that posts comments in Jira and is for the
-  Faultline Broker agent after a person confirms.
+- `open-bridge` is the only tool that writes. Call it once per yes, for one dependency, and
+  never on your own initiative.
 - If the tools return `notes`, the data is partial (for example a missing permission). Say so.
 - If a tool returns an `error` (for example "PROJ-999 doesn't exist, or you can't see it."),
   tell the user. Never read an error as "no dependencies".
