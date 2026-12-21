@@ -25,6 +25,16 @@ test('arrows follow the direction of the links', () => {
   assert.match(both, /marker-start/);
 });
 
+test('a team from the Teamwork Graph gets a marked node; other teams and the sample do not (21 Dec)', () => {
+  const cell = { teams: ['ari:cloud:identity::team/m', 'team:vault'], names: ['Marketing', 'Team Vault'], graph: [true, false], required: 1, actual: 0, links: 1, forward: 1, coverage: 0, gap: 'fault' };
+  assert.deepEqual(rankTeams([cell]).map((t) => [t.name, t.graph]), [['Marketing', true], ['Team Vault', false]]);
+  const svg = renderMap({ teamMatrix: [cell] }, { width: 600, height: 380 });
+  assert.equal(count(svg, /class="srcmark"/g), 1, 'one marker, on Marketing only');
+  assert.match(svg, /aria-label="Marketing: 1 fault line\. Team from the Teamwork Graph\./);
+  assert.doesNotMatch(svg, /aria-label="Team Vault[^"]*Teamwork Graph/);
+  assert.equal(count(renderMap(view, { width: 640, height: 380 }), /srcmark/g), 0, 'the sample has no graph teams');
+});
+
 test('focusing a team fades the lines and teams it does not touch', () => {
   const svg = renderMap(view, { width: 640, height: 380, focus: { team: 'idn' } });
   assert.match(svg, /data-team="idn" tabindex="0" role="button" aria-pressed="true"/);

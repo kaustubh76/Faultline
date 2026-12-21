@@ -12,20 +12,22 @@ const r1 = (x) => Math.round(x * 10) / 10;
 
 export const cellKey = (c) => c.teams.join('|');
 
-/** The busiest teams first, at most MAX_TEAMS, as [{ id, name }]. */
+/** The busiest teams first, at most MAX_TEAMS, as [{ id, name, graph }] (graph: from the Teamwork Graph). */
 export function rankTeams(cells) {
   const weight = new Map();
   const label = new Map();
+  const graph = new Set();
   for (const c of cells) {
     c.teams.forEach((t, i) => {
       weight.set(t, (weight.get(t) ?? 0) + c.required + c.actual / 10);
       label.set(t, c.names?.[i] ?? t);
+      if (c.graph?.[i]) graph.add(t);
     });
   }
   return [...weight.keys()]
     .sort((a, b) => weight.get(b) - weight.get(a) || String(a).localeCompare(String(b)))
     .slice(0, MAX_TEAMS)
-    .map((id) => ({ id, name: String(label.get(id)) }));
+    .map((id) => ({ id, name: String(label.get(id)), graph: graph.has(id) }));
 }
 
 /** One sentence about a team pair, for the tooltip and the screen reader. */
@@ -159,8 +161,12 @@ export function renderMap(view, { layer = 'both', focus = null, width = 600, hei
     const sel = focus?.team === t.id;
     const faded = near.size && !near.has(t.id) ? ' dim' : '';
     const name = t.name.length > maxName ? `${t.name.slice(0, maxName - 1)}…` : t.name;
-    nodes += `<g class="team${sel ? ' sel' : ''}${faded}" data-team="${esc(t.id)}" tabindex="0" role="button" aria-pressed="${sel}" aria-label="${esc(t.name)}: ${plural(faults, 'fault line')}. ${sel ? 'Show all teams.' : 'Show only this team.'}">`
-      + `<circle cx="${r1(x)}" cy="${r1(y)}" r="${nr}" class="node"/>`
+    const source = t.graph ? ' Team from the Teamwork Graph.' : '';
+    // A small diamond on the rim marks a team that came from the Teamwork Graph.
+    const d = r1(nr * 0.71);
+    const mark = t.graph ? `<path d="M${r1(x + d)} ${r1(y - d - 7)}l7 7l-7 7l-7 -7z" class="srcmark"><title>Team from the Teamwork Graph</title></path>` : '';
+    nodes += `<g class="team${sel ? ' sel' : ''}${faded}" data-team="${esc(t.id)}" tabindex="0" role="button" aria-pressed="${sel}" aria-label="${esc(t.name)}: ${plural(faults, 'fault line')}.${source} ${sel ? 'Show all teams.' : 'Show only this team.'}">`
+      + `<circle cx="${r1(x)}" cy="${r1(y)}" r="${nr}" class="node"/>` + mark
       + `<text x="${r1(x)}" y="${r1(y - 1)}" text-anchor="middle" class="nodelabel${size}">${esc(name)}</text>`
       + `<text x="${r1(x)}" y="${r1(y + (nr < 30 ? 11 : 13))}" text-anchor="middle" class="nodesub${size}${faults ? ' bad' : ''}">${faults ? plural(faults, 'fault') : 'no faults'}</text></g>`;
   }

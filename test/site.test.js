@@ -199,6 +199,13 @@ test('teams from the Team field and from an Atlassian Team linked to a space: th
     assert.equal(api.crossTeam, true);
     assert.ok(view.notes.includes(TEAM_FIELD_AND_LINKED_NOTE), view.notes.join(' | '));
     assert.equal(view.notes.includes(TEAM_FIELD_NOTE), false, 'not "from the space elsewhere": API came from its linked team');
+    assert.ok(view.notes.includes('From the Teamwork Graph: API is linked to the Atlassian Team Platform.'), 'the graph is credited by name');
+    const fl = [...view.faultLines].find((f) => f.from === 'API-1' && f.to === 'APP-1');
+    assert.ok(fl, "API-1 blocks APP-1 is a fault line (no contact)");
+    assert.match(fl.explanation, /Crosses Platform and Web \(Platform from the Teamwork Graph\)\./);
+    const cell = view.teamMatrix.find((c) => c.teams.includes('ari:cloud:identity::team/plat'));
+    assert.deepEqual(cell.graph, cell.teams.map((t) => t === 'ari:cloud:identity::team/plat'), 'the map knows which team came from the graph');
+    assert.equal(view.teamMatrix.filter((c) => !c.teams.includes('ari:cloud:identity::team/plat')).some((c) => 'graph' in c), false, 'other cells carry nothing extra');
 
     // A later refusal (one person's teams) must not bring back "each space stands in for a team".
     const { merge } = await import('../src/service.js');
@@ -209,6 +216,8 @@ test('teams from the Team field and from an Atlassian Team linked to a space: th
     const none = await spaceView({ projectKey: 'APP', accountId: 'acc-ana', force: true }, { client: jira.as('ana'), kv: memoryKv(), twg: { ...graph, teamForSpace: async () => null } });
     assert.ok(none.notes.includes(TEAM_FIELD_NOTE));
     assert.equal(none.notes.includes(TEAM_FIELD_AND_LINKED_NOTE), false);
+    assert.equal(none.notes.some((n) => /Teamwork Graph/.test(n)), false, 'no graph team, no credit');
+    assert.equal([...none.faultLines, ...none.covered].some((f) => /Teamwork Graph/.test(f.explanation ?? '')), false);
   } finally {
     jira.server.close();
   }

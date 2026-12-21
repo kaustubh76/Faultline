@@ -22,6 +22,12 @@ export const TEAM_FIELD_AND_LINKED_NOTE = 'Teams come from the Team field where 
 /** The graph answered, but no Atlassian Team is linked to the spaces in view (16 Dec: DESIGN, ENGS). */
 export const NO_LINKED_TEAMS = 'No Atlassian Team is linked to these spaces, so each space stands in for a team.';
 export const SOME_LINKED_TEAMS = 'Teams come from the Atlassian Teams linked to a space, and from the space elsewhere.';
+/** Which spaces took their team from the Teamwork Graph, by name: the graph's part is never invisible. */
+export function graphTeamsNote(pairs) {
+  const named = pairs.slice(0, 3).map(([space, team]) => `${space} is linked to the Atlassian Team ${team}`);
+  const more = pairs.length > 3 ? `, and ${pairs.length - 3} more` : '';
+  return `From the Teamwork Graph: ${named.join('; ')}${more}.`;
+}
 
 export const BUDGETS = {
   panel: { seed: 20, people: 12, egoPerPerson: 12, threads: 90, ms: 18000 },
@@ -78,7 +84,8 @@ export async function collect({ client, jql, twg = null, budget = BUDGETS.panel,
     let team = null;
     if (twg && timeLeft() > 6000) team = await withTimeout(twg.teamForSpace(proj), budget.twgMs ?? TWG_MS, 'Teams lookup').catch(skipTeams);
     else if (twg) skipTeams();
-    team ??= { id: proj.key, name: proj.name ?? proj.key };
+    // Where each team came from: 'graph' (linked to the space), 'field' (Team field) or 'space'.
+    team = team ? { ...team, source: 'graph' } : { id: proj.key, name: proj.name ?? proj.key, source: 'space' };
     teamOfProject.set(proj.key, team.id);
     teams.set(team.id, team);
   }
@@ -88,7 +95,7 @@ export async function collect({ client, jql, twg = null, budget = BUDGETS.panel,
     inScope: seedKeys.has(i.key), // matched the query (a sprint, an epic); the rest are the other sides
   }));
   // Teams from the Jira Team field: one space can hold several teams.
-  for (const w of workItems) if (w.teamSet && !teams.has(w.team)) teams.set(w.team, { id: w.team, name: w.teamName });
+  for (const w of workItems) if (w.teamSet && !teams.has(w.team)) teams.set(w.team, { id: w.team, name: w.teamName, source: 'field' });
   // A team linked to the space (from the graph) shows as a team other than the space key.
   if (workItems.some((w) => w.teamSet)) notes.push(workItems.some((w) => !w.teamSet && w.team !== w.project) ? TEAM_FIELD_AND_LINKED_NOTE : TEAM_FIELD_NOTE);
   // Where teams came from, when neither the Team field nor a refusal already says so: answers never
@@ -96,6 +103,8 @@ export async function collect({ client, jql, twg = null, budget = BUDGETS.panel,
   else if (twg && !notes.includes(TEAMS_SKIPPED) && workItems.some((w) => w.team === w.project)) {
     notes.push(workItems.some((w) => w.team !== w.project) ? SOME_LINKED_TEAMS : NO_LINKED_TEAMS);
   }
+  const fromGraph = [...teamOfProject].filter(([pk, id]) => teams.get(id)?.source === 'graph' && workItems.some((w) => w.project === pk && !w.teamSet));
+  if (fromGraph.length) notes.push(graphTeamsNote(fromGraph.map(([pk, id]) => [pk, teams.get(id).name])));
 
   // 3. People: the owners of every work item in the work map.
   const people = new Map();
@@ -148,7 +157,7 @@ export async function collect({ client, jql, twg = null, budget = BUDGETS.panel,
       const extra = await withTimeout(twg.forPerson(id), Math.min(budget.twgMs ?? TWG_MS, timeLeft() - 2000), 'Teams lookup').catch(skipTeams);
       if (!extra) continue;
       for (const t of extra.teams ?? []) {
-        if (!teams.has(t.id)) teams.set(t.id, t);
+        if (!teams.has(t.id)) teams.set(t.id, { ...t, source: 'graph' });
         const p = people.get(id);
         if (p && !p.teams.includes(t.id)) p.teams.push(t.id);
       }

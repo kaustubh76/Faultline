@@ -7,6 +7,7 @@ const round = (x, d = 2) => +Number(x ?? 0).toFixed(d);
 export function summarise(snapshot, result, notes, extra = {}) {
   const name = new Map(snapshot.people.map((p) => [p.id, p.name]));
   const team = new Map(snapshot.teams.map((t) => [t.id, t.name]));
+  const fromGraph = new Set(snapshot.teams.filter((t) => t.source === 'graph').map((t) => t.id));
   const common = (r) => ({
     from: r.from, to: r.to, due: r.due, crossTeam: r.crossTeam,
     fromTeam: team.get(r.fromTeam) ?? r.fromTeam, toTeam: team.get(r.toTeam) ?? r.toTeam,
@@ -37,6 +38,8 @@ export function summarise(snapshot, result, notes, extra = {}) {
     })),
     teamMatrix: result.teamMatrix.map((c) => ({
       teams: c.teams, names: c.teams.map((t) => team.get(t) ?? t),
+      // Only when the graph supplied one of the two teams, so stored views stay small.
+      ...(c.teams.some((t) => fromGraph.has(t)) ? { graph: c.teams.map((t) => fromGraph.has(t)) } : {}),
       required: round(c.required), actual: round(c.actual),
       coverage: c.coverage, links: c.links, forward: c.forward ?? 0, gap: c.gap,
     })),

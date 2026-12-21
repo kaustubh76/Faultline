@@ -233,6 +233,8 @@ function draw() {
 function drawMap() {
   const s = $('map');
   s.innerHTML = renderMap(data, { layer: ui.layer, focus: ui.focus, width: s.clientWidth || 600, height: s.clientHeight || 360, healed: ui.healed });
+  const legend = $('legend-graph');
+  if (legend) legend.hidden = !(data?.teamMatrix ?? []).some((c) => c.graph?.some(Boolean));
 }
 
 function focusName() {

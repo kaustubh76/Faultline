@@ -106,8 +106,10 @@ test('collect: the answer says where teams came from when the graph links no tea
   const run = async (twg) => (await collect({ client, jql: 'key = PAY-1', twg, budget: BUDGETS.panel })).notes;
 
   assert.deepEqual(await run(graph({})), [NO_LINKED_TEAMS], 'the graph answered and linked none');
-  assert.deepEqual(await run(graph({ PAY: { id: 'ari:team/1', name: 'Payments' } })), [SOME_LINKED_TEAMS]);
-  assert.deepEqual(await run(graph({ PAY: { id: 'ari:team/1', name: 'Payments' }, IDN: { id: 'ari:team/2', name: 'Identity' } })), [], 'every space has its team: nothing to explain');
+  // 21 Dec: a team from the graph is always credited by name.
+  assert.deepEqual(await run(graph({ PAY: { id: 'ari:team/1', name: 'Payments' } })), [SOME_LINKED_TEAMS, 'From the Teamwork Graph: PAY is linked to the Atlassian Team Payments.']);
+  assert.deepEqual(await run(graph({ PAY: { id: 'ari:team/1', name: 'Payments' }, IDN: { id: 'ari:team/2', name: 'Identity' } })),
+    ['From the Teamwork Graph: PAY is linked to the Atlassian Team Payments; IDN is linked to the Atlassian Team Identity.'], 'every space has its team: only the credit');
   assert.deepEqual(await run(null), [], 'no graph in this context (the app, tests): no claim about it');
   assert.ok(!(await run(graph({}))).includes(TEAM_FIELD_NOTE));
 });

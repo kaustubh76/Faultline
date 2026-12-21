@@ -337,7 +337,12 @@ function explain(r, personById, teams) {
       : `${pair} have no shared comment threads or mentions in ${days} days.`);
   }
   if (r.started) parts.push(`Work on ${r.to} has started while ${r.from} is still open.`);
-  if (r.crossTeam) parts.push(`Crosses ${team(r.fromTeam)} and ${team(r.toTeam)}.`);
+  if (r.crossTeam) {
+    // Credit the Teamwork Graph where a team came from it (a team linked to the space).
+    const graph = [r.fromTeam, r.toTeam].filter((t) => teams.find((x) => x.id === t)?.source === 'graph');
+    const from = graph.length === 2 ? ' (both from the Teamwork Graph)' : graph.length ? ` (${team(graph[0])} from the Teamwork Graph)` : '';
+    parts.push(`Crosses ${team(r.fromTeam)} and ${team(r.toTeam)}${from}.`);
+  }
   if (r.steward) parts.push(`Accountable human to loop in: ${name(personById, r.steward.id)}.`);
   else if (r.state === 'agent-owned') parts.push(`No accountable human is known yet: ask the agent's team who owns its work.`);
   if (r.broker) parts.push(`Best bridge: ${name(personById, r.broker.id)}.`);
