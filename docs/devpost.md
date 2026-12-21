@@ -2,8 +2,8 @@
 
 Written for the Codegeist 2026 judges (category: Apps for Software Teams). Every number below comes
 from `docs/verified.md`. Lines marked **PENDING** are filled in once measured: the production
-installation link, the Broker in Rovo Chat (S5), the judge rehearsal, and the cast line if the cast runs
-by Fri 18, 20:00 IST. Nothing is filled in before it has been measured.
+installation link, the Broker's response times in Rovo Chat (S5), the judge rehearsal, and the video link.
+Nothing is filled in before it has been measured.
 
 ---
 
@@ -73,8 +73,9 @@ viewer (15 minutes), so nobody can learn anything from Faultline that they could
   right direction, and clone links don't count), the Sprint and Team fields, and unreleased versions.
 - **Sprint, backlog and epic views** as one JQL window each, with "lands after the sprint ends" and
   "already overdue" flags.
-- **Tested end to end:** 142 unit tests, including a mock Jira REST server that the real data layer
-  runs against, and a headless-Chrome suite that clicks through the real page bundle.
+- **Tested end to end:** 152 tests in 23 suites, including a mock Jira REST server that the real data
+  layer, service and bridge code run against, and a headless-Chrome suite that clicks through the real
+  page bundle.
 
 ## Challenges we ran into
 
@@ -99,9 +100,6 @@ viewer (15 minutes), so nobody can learn anything from Faultline that they could
   field apart from the timestamp.
 - **Sprint answers on live data.** "Which dependencies could derail the current sprint in MOBL?"
   answers with the sprint's end date, the days left, and the one blocker that lands after it.
-- **PENDING (cast run):** the live NW Payments fault line at risk ___, with ___ as the bridge person,
-  turning Connected after a real reply. If the cast hasn't run by Fri 18, 20:00 IST, delete this
-  bullet; don't replace it with sample numbers.
 
 ## What we learned
 
@@ -129,18 +127,21 @@ answers only by calling Faultline's read tools. Opening a real bridge there asks
    Graph team scopes need an org admin.) **PENDING:** the production installation link.
 2. Open any **software** space and choose the **Faultline** tab in the row of tabs at the top (it may
    be under **More**). Choose **Sample org**: the full experience at once, on labelled fictional data.
-   Click a team, open a fault line's details, **Open a bridge**, and watch it turn Connected.
-3. **This space** analyses your own linked work items. Faultline reads only what you can see.
+   Click a team, open a fault line's details, **Open a bridge**, and watch it turn Connected. **Reset
+   the sample** starts it again.
+3. **This space** analyses your own linked work items. Faultline reads only what you can see. To try it
+   on an empty site: link two work items in different spaces with "blocks", assign them to two people,
+   and press **Refresh**.
 4. On a work item with a "blocks" link, click the **Faultline** icon under the title. The panel opens
    above Activity.
-5. With Rovo on the site: chat with **Faultline Broker**. Ask "Which dependencies could derail the
-   current sprint?", or anything about "the sample org".
-6. MCP (needs Rovo and an admin toggle): Atlassian Administration › Apps › Sites › your site ›
+5. Optional, with Rovo on the site: chat with **Faultline Broker**. Ask "Which dependencies could derail
+   the current sprint?", or anything about "the sample org".
+6. Optional, MCP (needs Rovo and an admin toggle): Atlassian Administration › Apps › Sites › your site ›
    Connected apps › Faultline › Details › Tools › **Enable tools**. Then
    `claude mcp add --transport http faultline https://mcp.atlassian.com/forge/bc746c7d-ea02-4923-90db-b8e49ec83118`,
    `claude mcp login faultline`, and copy the skill from the space page's **Copy SKILL.md**.
 
-**PENDING (judge rehearsal, Fri 18):** the measured time for steps 1–4 on a fresh site.
+**PENDING (judge rehearsal, Mon 21):** the measured time for steps 1–4 on a fresh site.
 
 ## Bonus write-ups
 
@@ -179,3 +180,27 @@ When the graph refuses for the whole site (no access, the service down, a timeou
 per request, falls back, and says so. An error about one person skips that person only (16 Dec).
 On our demo site the graph answers, but no Atlassian Team is linked to a space, so the stories run on the
 Team field and on spaces, and the answers say so.
+
+---
+
+## Form fields
+
+- **Category:** Apps for Software Teams.
+- **Bonus prizes:** Best Agents (Rovo), Best app with Atlassian MCP, Best Teamwork Graph integration.
+- **Built with:** forge, jira, rovo, atlassian-mcp, teamwork-graph, javascript, node.js, custom-ui,
+  ui-kit, forge-storage, esbuild. The public demo also uses vercel and gemini.
+- **Try it out:** https://faultline-demo-gamma.vercel.app (the repository is private).
+- **Video:** **PENDING:** the public YouTube link.
+
+### Technology explanation
+
+Faultline is a Forge app (Runs on Atlassian eligible, `nodejs26.x`) for Jira. A Custom UI space page and
+a UI Kit work item panel call a Forge resolver. A Rovo agent, Faultline Broker, has four Forge actions:
+three reads, and `open-bridge`, which writes only after the person confirms. `rovo:mcp` exposes the three
+reads as MCP tools for Claude Code and Cursor. A product trigger on new issue links and an hourly
+scheduled trigger close the loop, and Forge KVS keeps per-viewer results for 15 minutes plus the bridge
+records. Every read goes to Jira's REST API as the person asking. Atlassian Teams come from the Teamwork
+Graph's curated queries (`atlassianTeamsBySpace`, `atlassianUserInTeams`), also as the user, with paging,
+retries, a 5-second timeout and a circuit breaker. A pure JavaScript engine computes socio-technical
+congruence: dependencies (who needs to talk) against shared comment threads and @mentions in the last 90
+days (who does talk). It scores each gap 0–100 and names a bridge person.
