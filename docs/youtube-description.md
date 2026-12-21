@@ -15,8 +15,9 @@ days. A dependency whose owners aren't talking is a fault line, scored 0–100 b
 whether it crosses teams. Faultline explains each one, names a bridge person, opens the conversation
 when you ask, and follows up until the owners connect.
 
-It works for people (a Jira space page and a work item panel), for Rovo (the Faultline Broker agent),
-and for coding agents (MCP tools for Claude Code and other clients). Everything is computed as the
+It works for people (a Jira space page and a work item panel), for Rovo (Faultline Broker, a Rovo
+agent that briefs the conversation, opens it with your consent and follows up until the owners
+connect), and for coding agents (MCP tools for Claude Code and other clients). Everything is computed as the
 person asking, so it only uses what they can already see. It never ranks people.
 
 0:00 Two owners who have never talked
@@ -27,9 +28,10 @@ person asking, so it only uses what they can already see. It never ranks people.
 1:50 The Rovo agent on a live sprint
 2:20 Claude Code asks who to talk to first (MCP)
 2:45 Socio-technical congruence, inside Jira
-3:00 Rovo agent: it acts with consent, then checks back
-3:40 MCP: is the backlog ready for the next sprint?
-4:15 Teamwork Graph: team structure, read as you
+3:00 Faultline Broker: it briefs the conversation and opens it with your consent
+3:35 The loop closes: Connected, and "did it work?"
+4:05 In your workflow, and which teams need to talk
+4:30 When an AI agent owns the work
 
 The first 1:50 runs on the Sample org, a fictional company that ships with Faultline and is labelled
 on screen. From 1:50, everything is live on our demo Jira site.

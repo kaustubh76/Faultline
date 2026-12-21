@@ -9,7 +9,7 @@ What is on screen:
   "sample data" caption for the whole segment. (The real cast didn't run by the Fri 18 cutoff, so the
   sample carries the headline story.)
 - **1:50–3:00, live data:** the Broker on MOBL's current sprint, then Claude Code on MOBL-43.
-- **3:00–4:50, the bonus chapters:** live (Rovo agent, MCP, Teamwork Graph).
+- **3:00–4:50, the Broker chapter (Best Rovo Agent):** live, mostly from Monday night's recording.
 - **Last-resort fallback:** the public demo (https://faultline-demo-gamma.vercel.app), only for a cutaway
   if a live shot fails. Label it "public demo site" on screen.
 
@@ -29,8 +29,9 @@ current sprint is Sprint 25 and the 1:50 answer changes.
    for the new install (Administration › Apps › Sites › one-atlas-dzhu › Connected apps › Faultline ›
    Tools › **Enable tools**), and you run `claude mcp login faultline` again. `claude mcp list` should
    show `faultline: ✔ Connected`, and the tools no longer carry a `_development` suffix.
-4. **A fault line with no bridge yet, for the Agents bonus:** MOBL-4 → MOBL-8 if Monday's check didn't
-   use it, otherwise MOBL-43 → MOBL-47. Not MOBL-12 → MC-42, which has comments from 15 Dec.
+4. **Monday night's recording of the live loop** (the Broker chapter): the bridge on MOBL-4 → MOBL-8
+   with its brief, your reply to Cassi Owens, and "did it work?" → Connected. If you need a fresh
+   bridge on the day, use MOBL-43 → MOBL-47, never MOBL-12 → MC-42 (comments from 15 Dec).
 5. **Do not disturb on,** browser zoom at 100%, bookmarks bar hidden.
 
 ## The story (3:00)
@@ -53,28 +54,27 @@ page runs; the sample's dates are fixed, and its "today" is 7 Dec 2026.
 
 Live numbers come from the screen on the day; don't say one before you've seen it.
 
-## Built for agents: the bonus chapters (3:00–4:50)
+## The Broker chapter (3:00–4:50): Best Rovo Agent
 
-Open with a 2-second title card, "Built for agents", then one chapter per bonus, each starting with its
-own small title card ("Rovo agent", "MCP", "Teamwork Graph") so a bonus judge can jump straight to it.
-YouTube chapters: `docs/youtube-description.md`.
+Open with a 2-second title card, "Faultline Broker: a Rovo agent that closes loops". Most of this
+chapter comes from Monday night's screen recording of the live loop (see "Before you record", step 4),
+so nothing has to be repeated on the day. YouTube chapters: `docs/youtube-description.md`.
 
 | Time | On screen | Voice-over (in your own words) |
 | --- | --- | --- |
-| 3:00 | **Rovo agent.** From Monday's screen recording (B5): the question, the Broker's answer, "Open a bridge on MOBL-4 and MOBL-8", the confirmation, then MOBL-8 in Jira with the new comment mentioning both owners. Show the follow-up suggestion under an answer if Rovo displayed it | "The Broker doesn't just report. It offers to act, and acts only after you confirm: one comment on both work items, both owners and a bridge person tagged, a 15-minute sync proposed." |
-| 3:25 | "Did the bridge on MOBL-4 and MOBL-8 work?" and the Broker's status answer. If B6 worked: 5 s of the Broker's answer inside Jira (the comment it wrote, or the automation rule's comment) | "Then it checks back on its own: every hour, one nudge after two days if nobody has talked, and Connected when they do. And when the other side is owned by an AI agent, it names the human who answers for it." |
-| 3:40 | **MCP.** Terminal: `claude mcp list` with `faultline: ✔ Connected`, then `claude "What in MOBL's backlog isn't ready for the next sprint?"`. Two `find-fault-lines` calls (backlog, current sprint) and the answer | "Coding agents get the same engine over MCP: structured answers, run as you. Here Claude checks the backlog: which items wait on work that lands after the sprint ends, and who owns it. If a gap is risky, it can open a bridge too, but only after you say yes: agents look, people decide." |
-| 4:15 | **Teamwork Graph.** The Marketing team's profile showing the link to Marketing Content, then the Faultline tab: the map with "Marketing", the notes line ("Teams come from the Team field where it is set, and otherwise from the Atlassian Team linked to the space, or the space itself."), and a fault line reading "Crosses Team Vault and Marketing" | "Team structure comes from the Teamwork Graph, read as you. It decides what counts as a cross-team dependency, who can bridge inside a team, and who answers for agent-owned work. Next, the graph's pull-request reviews and co-written pages become more 'who talks' signals." |
-| 4:45 | End card: Faultline, the public demo URL | (silence, or "Faultline.") |
+| 3:00 | **Brief and bridge.** Rovo Chat, Faultline Broker: "Which of my dependencies need a conversation?" The answer names MOBL-4 (User Interface Revisions) blocking MOBL-8 (Password security update), the sprint end and the 8 Jan due date. Click the follow-up suggestion to open a bridge. The Broker's confirmation shows "to settle: …"; confirm. Cut to MOBL-8 in Jira: the comment with both owners mentioned and **To settle** | "The Broker doesn't just report. It drafts what the two of us need to settle, from the titles and the deadline, and asks before it posts anything. One comment on each work item: both owners, a bridge person, a 15-minute sync, and the brief." |
+| 3:35 | **The loop closes.** Your reply on MOBL-8 mentioning Cassi Owens. A caption, "the next hourly check", then "Did the bridge on MOBL-4 and MOBL-8 work?" and the answer: **Connected**, when it opened, what was to be settled | "Then it keeps going after the chat ends. Every hour it checks the bridges it opened. I replied to Cassi, so this one is Connected. Without a reply, it would nudge the bridge person after two days, with the same brief." |
+| 4:05 | **In your workflow.** The Automation rule's comment on MOBL-12 if that worked, otherwise Rovo beside MOBL-12: "Who do I need to talk to before I start this?" with no key. Then "Which teams need to talk in MOBL?" and the team seams | "It works where the work is: beside the work item you're on, or inside a Jira Automation rule. And it sees the organisation, not just the ticket: which teams depend on each other most and talk least." |
+| 4:30 | **Agents as owners, and reuse.** The Sample org (labelled): "Who do I need to talk to before I start PLAT-12 in the sample org?" → MOB-31 (Offline card wallet) is owned by an AI agent, so the Broker names Zoe Laurent, accountable for it. If B5 worked: Faultline's three skills in Rovo Studio. Last frame: "the same actions are MCP tools for coding agents" | "When an AI agent owns the other side, it names the human who answers for it. Its skills are reusable by other Rovo agents, and the same actions are MCP tools for coding agents. It runs as you, it never ranks people, and it runs on Atlassian." |
+| 4:50 | End card: Faultline, the public demo URL | — |
 
-**Before you record the chapters:**
-- **Rovo agent:** use Monday's recording (B5). If it wasn't recorded, open a bridge live on MOBL-43 → MOBL-47
-  instead (not MOBL-12 → MC-42, which has comments from 15 Dec).
-- **MCP:** dry-run the backlog question once first. If the answer is long, keep the two tool calls and the
-  first lines of the answer on screen, and cut.
-- **Teamwork Graph:** only if the team link worked (B3, checked by `find-fault-lines` on MC). If it
-  didn't, show the notes line and a "Crosses Team …" explanation from MOBL, and say that teams come from
-  the Team field or the Teamwork Graph when a team is linked to the space.
+**Before you record the chapter:**
+- **Use Monday's recording** of the live loop. If a part is missing, redo only that part live:
+  - the bridge: on MOBL-43 → MOBL-47, not MOBL-12 → MC-42, which has comments from 15 Dec;
+  - "did it work?": works at any time once the bridge is Connected.
+- **Keep the Broker's answers readable:** pause on each answer for 2–3 seconds, and zoom the browser to
+  110% if the text is small.
+- **Cut anything that didn't work on Monday** (Automation, Studio). Show only what was seen.
 
 ## Backup shots
 
