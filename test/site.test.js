@@ -5,7 +5,7 @@ import { startMockJira } from './mock-jira.mjs';
 import { fetchClient } from '../src/data/fetch-client.js';
 import { classifyLink, linksOf, deadlineOf, toWorkItem } from '../src/data/jira.js';
 import { siteFrom, readSite, linkClause, jqlString, ANY_LINK, PLAIN_SITE } from '../src/data/site.js';
-import { collect, BUDGETS, TEAM_FIELD_NOTE } from '../src/data/collect.js';
+import { collect, BUDGETS, TEAM_FIELD_NOTE, TEAM_FIELD_AND_LINKED_NOTE } from '../src/data/collect.js';
 import { analyse } from '../src/engine/faultline.js';
 import { spaceView, myView, VIEW_TTL_MS } from '../src/service.js';
 import { handleLink } from '../src/triggers/issuelink.js';
@@ -178,6 +178,37 @@ test('end to end: the space page asks only for dependency links and reads sprint
     assert.equal(pair('APP-4', 'APP-1').crossTeam, false, 'half-tagged: no invented cross-team link');
     assert.ok(view.notes.includes(TEAM_FIELD_NOTE));
     assert.equal(view.notes.some((n) => /each space stands in for a team/.test(n)), false);
+  } finally {
+    jira.server.close();
+  }
+});
+
+test('teams from the Team field and from an Atlassian Team linked to a space: the answer names both sources (21 Dec)', async () => {
+  const jira = await smallSite();
+  try {
+    // The graph links "Platform" to the API space; APP's items carry the Team field (or nothing).
+    const graph = {
+      notes: [],
+      teamForSpace: async (p) => (p.key === 'API' ? { id: 'ari:cloud:identity::team/plat', name: 'Platform' } : null),
+      forPerson: async () => ({ teams: [], interactions: [] }),
+    };
+    const view = await spaceView({ projectKey: 'APP', accountId: 'acc-ana' }, { client: jira.as('ana'), kv: memoryKv(), twg: graph });
+    const api = [...view.faultLines, ...view.covered].find((f) => f.from === 'API-1' && f.to === 'APP-1');
+    assert.equal(api.fromTeam, 'Platform', 'the team linked to the API space, from the graph');
+    assert.equal(api.toTeam, 'Web', 'the Team field');
+    assert.equal(api.crossTeam, true);
+    assert.ok(view.notes.includes(TEAM_FIELD_AND_LINKED_NOTE), view.notes.join(' | '));
+    assert.equal(view.notes.includes(TEAM_FIELD_NOTE), false, 'not "from the space elsewhere": API came from its linked team');
+
+    // A later refusal (one person's teams) must not bring back "each space stands in for a team".
+    const { merge } = await import('../src/service.js');
+    const { TEAMS_SKIPPED } = await import('../src/data/collect.js');
+    assert.deepEqual(merge([TEAM_FIELD_AND_LINKED_NOTE], { notes: [TEAMS_SKIPPED] }), [TEAM_FIELD_AND_LINKED_NOTE]);
+
+    // No linked team anywhere: the Team field note, as before.
+    const none = await spaceView({ projectKey: 'APP', accountId: 'acc-ana', force: true }, { client: jira.as('ana'), kv: memoryKv(), twg: { ...graph, teamForSpace: async () => null } });
+    assert.ok(none.notes.includes(TEAM_FIELD_NOTE));
+    assert.equal(none.notes.includes(TEAM_FIELD_AND_LINKED_NOTE), false);
   } finally {
     jira.server.close();
   }

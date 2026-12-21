@@ -19,6 +19,13 @@ modules:
       description: Finds cross-team dependencies where the people involved are not
         talking, explains why, and opens a bridge conversation.
       prompt: resource:assets;agent-prompt.md
+      followUpPrompt: |
+        Suggest at most three short follow-up requests the person could send next, each built from the
+        exact work item keys, space or sprint in your last answer. Prefer, in this order: opening a bridge
+        on the riskiest open fault line that has no bridge yet (never on sample data), checking one work
+        item's coordination, and looking at the next sprint or the backlog. Write each one the way the
+        person would ask it, for example "Open a bridge on MOBL-4 and MOBL-8". Never suggest anything the
+        Faultline actions cannot do.
       conversationStarters:
         - Which dependencies could derail the current sprint?
         - Which of my dependencies need a conversation?

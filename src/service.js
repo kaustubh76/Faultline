@@ -14,7 +14,7 @@
  * without Forge.
  */
 import { forgeClient } from './data/client.js';
-import { collect, BUDGETS, TEAMS_SKIPPED, TEAM_FIELD_NOTE, NO_LINKED_TEAMS, SOME_LINKED_TEAMS } from './data/collect.js';
+import { collect, BUDGETS, TEAMS_SKIPPED, TEAM_FIELD_NOTE, TEAM_FIELD_AND_LINKED_NOTE, NO_LINKED_TEAMS, SOME_LINKED_TEAMS } from './data/collect.js';
 import { twgEnricher } from './data/twg.js';
 import { store, MINUTES } from './data/cache.js';
 import { getComments, addComment, searchIssues, epicEnd, ISSUE_KEY, PROJECT_KEY } from './data/jira.js';
@@ -39,7 +39,7 @@ export const merge = (notes, twg) => {
   const all = [...new Set([...notes, ...(twg?.notes ?? [])])];
   // Teams from the Team field make "each space stands in for a team" untrue; a refusal later in the
   // request (a person's teams) makes "no team is linked" a claim we can no longer make.
-  if (all.includes(TEAM_FIELD_NOTE)) return all.filter((n) => n !== TEAMS_SKIPPED);
+  if (all.includes(TEAM_FIELD_NOTE) || all.includes(TEAM_FIELD_AND_LINKED_NOTE)) return all.filter((n) => n !== TEAMS_SKIPPED);
   return all.includes(TEAMS_SKIPPED) ? all.filter((n) => n !== NO_LINKED_TEAMS && n !== SOME_LINKED_TEAMS) : all;
 };
 const bridgeSummary = (b) => ({ from: b.from, to: b.to, status: b.status, openedAt: b.openedAt, connectedAt: b.connectedAt ?? null });
