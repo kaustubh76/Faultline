@@ -2,14 +2,16 @@
 
 Written for the Codegeist 2026 judges (category: Apps for Software Teams). Every number below comes
 from `docs/verified.md`. Lines marked **PENDING** are filled in once measured: the production
-installation link, the Broker's response times in Rovo Chat (S5), the judge rehearsal, and the video link.
+installation link, the Broker's response times in Rovo Chat (S5) and its first bridge, the Broker inside
+Jira (B6), the Marketing team link (B3), the judge rehearsal, and the video link.
 Nothing is filled in before it has been measured.
 
 ---
 
 ## Tagline
 
-Find the cross-team dependencies where the people involved aren't talking, before the deadline breaks there.
+Find the cross-team dependencies where the people involved aren't talking, before the deadline breaks
+there. Built for people, Rovo and coding agents.
 
 ## Inspiration
 
@@ -73,7 +75,7 @@ viewer (15 minutes), so nobody can learn anything from Faultline that they could
   right direction, and clone links don't count), the Sprint and Team fields, and unreleased versions.
 - **Sprint, backlog and epic views** as one JQL window each, with "lands after the sprint ends" and
   "already overdue" flags.
-- **Tested end to end:** 152 tests in 23 suites, including a mock Jira REST server that the real data
+- **Tested end to end:** 153 tests in 23 suites, including a mock Jira REST server that the real data
   layer, service and bridge code run against, and a headless-Chrome suite that clicks through the real
   page bundle.
 
@@ -143,50 +145,126 @@ answers only by calling Faultline's read tools. Opening a real bridge there asks
 
 **PENDING (judge rehearsal, Mon 21):** the measured time for steps 1–4 on a fresh site.
 
-## Bonus write-ups
+## Built for agents: the bonus prizes
 
-### Best Agents: the Faultline Broker
+Faultline is one engine with three ways for agents to use it. Each bonus below has its own use case,
+what is new about it, the proof, and its chapter in the video.
 
-A Rovo agent with four actions, each its own Forge function:
-- `find-fault-lines`: a space, your own work, a sprint, the backlog or an epic;
-- `check-coordination` and `who-to-talk-to`: one work item;
-- `open-bridge`: writes only after the person confirms.
+### Best Rovo Agent: Faultline Broker, a coordination agent that acts with consent and then checks back
 
-Its answers say when the data is partial. Refusals are one sentence ("Give a sprint of current, next or
-backlog."). Sample data is labelled. **PENDING (S5):** the Broker's response times in Rovo Chat.
+**The use case.** A delivery lead asks, in Rovo Chat: "Which dependencies could derail the current
+sprint in MOBL?"
+- The Broker answers from computed data, not from a guess. On 21 Dec, on our demo site: Sprint 24 ends
+  22 Dec; MOBL-4 is due 8 Jan and blocks MOBL-8, so it lands after the sprint; the two owners have no
+  shared comment thread or mention in Jira in 90 days.
+- It offers to act: "Open a bridge on MOBL-4 and MOBL-8?" Only after the person confirms, it comments on
+  both work items, mentions both owners and a bridge person, and proposes a 15-minute sync.
+- It follows up without being asked. An hourly job checks every open bridge, nudges the bridge person
+  once after 48 hours if nobody has talked, and marks it **Connected** when the owners reply (or
+  **Stale** after 7 days). Ask "did it work?" and the Broker reports that status.
 
-### Best app with Atlassian MCP
+**What's new.**
+- **Grounded, every time.** Four Forge actions, each its own function: `find-fault-lines` (a space,
+  your own work, the current or next sprint, the backlog, an epic), `check-coordination` and
+  `who-to-talk-to` (one work item), and `open-bridge`. The prompt forbids inventing people, counts or
+  risks, and the answers carry their own evidence and deadline source ("Sprint 24 ends 22 Dec").
+- **One write, behind consent.** `open-bridge` is the only action that changes Jira. It runs only after
+  the person confirms, accepts the two keys in either order, and never opens a second bridge on the
+  same pair.
+- **Agents as owners of work.** When the other side of a dependency is owned by an AI agent, the Broker
+  doesn't ask you to talk to a bot. It names the accountable human instead.
+- **Planning-aware.** It knows which blockers land after the sprint ends, which are already overdue,
+  and what in the backlog isn't ready.
+- **It never ranks people.** It only ever names the two owners already on a dependency and a bridge
+  person.
+- **Follow-up suggestions** after each answer, built from the keys it just found ("Open a bridge on
+  MOBL-4 and MOBL-8").
 
-The same three read actions are exposed through `rovo:mcp`. From Claude Code, every call in our three
-runs of 12 (16 Dec) answered in 1–10 s. The 8 data reads matched the same reads run locally as the same
-user, field for field apart from the timestamp, and unknown keys get a one-sentence refusal. The
-open-source `skills/faultline/SKILL.md` turns them into a guardrail: before an agent changes code for a
-work item, it asks who it needs to talk to. Agent-owned work names an accountable human instead of the
-agent.
+**Proof.** Broker answers on live data in Rovo Chat (17 Dec). **PENDING (S5):** the response times of
+three questions, and the first bridge opened from Rovo landing on MOBL-4 and MOBL-8 (21 Dec).
+**PENDING (B6):** the Broker working inside Jira itself.
 
-### Best Teamwork Graph integration
+**In the video:** chapter 3:00, "Rovo agent".
 
-Faultline reads Atlassian Teams from the Teamwork Graph as the person asking, with the curated
-`atlassianTeamsBySpace` and `atlassianUserInTeams` queries (paging, retries, a 5 s timeout, never cached
-across people). Teams shape two parts of the analysis:
+### Best MCP App: coding agents ask who to talk to before they write code
 
-- **Which team a work item belongs to.** A space linked to an Atlassian Team takes that team, so two
-  spaces run by one team don't count as a cross-team dependency. A work item's Jira Team field takes
-  precedence. Where neither is set, the space stands in, and the answer says which source it used.
-- **Who can bridge or answer for a team.** Each owner's Atlassian Teams find bridge people inside a team,
-  name the accountable human for work an AI agent owns, and draw the map's "who talks" layer.
+**The use case.** A developer types `claude "implement MOBL-43"`.
+- Faultline's skill makes Claude Code call `who-to-talk-to` before it plans anything.
+- The answer: MOBL-40, owned by Mitch Davis, blocks this work; the risk; the sprint ends on 22 Dec; and
+  the contract to confirm with him. Claude asks before writing a line of code.
+- **A second use case**, sprint planning from the terminal: "What in MOBL's backlog isn't ready for the
+  next sprint?" The tools compare each backlog item's blocker date with the sprint's end date.
 
-When the graph refuses for the whole site (no access, the service down, a timeout), Faultline asks once
-per request, falls back, and says so. An error about one person skips that person only (16 Dec).
-On our demo site the graph answers, but no Atlassian Team is linked to a space, so the stories run on the
-Team field and on spaces, and the answers say so.
+**What's new.**
+- **A new kind of context for coding agents.** Agents multiply how fast code changes, but they never
+  attend a standup. Faultline gives them the one thing the code can't tell them: which humans need to
+  talk first.
+- **Tools designed for agents, not screens.** Three read tools served by `rovo:mcp` (the same Forge
+  actions as the Broker, so both always agree):
+  - narrow inputs;
+  - structured output: `coordination` (direct, via-broker, gap, agent-owned, unowned, same-person),
+    `risk` 0–100, `deadline` with its source, `workStarted`, `accountable` for agent-owned work, and a
+    one-line `verdict`;
+  - refusals as errors ("MOBL-999 doesn't exist, or you can't see it."), never an empty answer that
+    reads as "no dependencies".
+- **Read-only on purpose.** A coding agent can look, never post. Writing to Jira stays with the
+  Broker, after a person confirms.
+- **Safe by construction.** OAuth 2.1 as the developer, computed live as that person, nothing stored for
+  MCP calls, and no servers outside Atlassian (Runs on Atlassian eligible).
+- **An open-source skill** (`skills/faultline/SKILL.md`) that turns the tools into a habit: before
+  implementing or pulling a work item, check who to talk to.
+
+**Proof.** Three runs of 12 calls from Claude Code (16 Dec), every call answered in 1–10 s. The 8 data
+reads matched the same reads run locally as the same user, field for field apart from the timestamp.
+With the skill installed, "implement MOBL-43" called `who-to-talk-to` first, named the owner, the risk,
+the 22 Dec sprint end and the contract to confirm, then asked before planning.
+
+**In the video:** chapter 2:20 (implement MOBL-43) and chapter 3:40 "MCP" (the backlog check).
+
+### Best Teamwork Graph Integration: team structure from the graph, read as you
+
+**The use case.** MOBL-12, owned by Team Vault, waits on MC-42 in the Marketing Content space.
+**PENDING (B3):** with the Marketing team linked to that space, Faultline reads "Marketing" from the
+Teamwork Graph, so the dependency is correctly cross-team ("Crosses Team Vault and Marketing"), and
+the answer says where each team came from.
+
+**What's new.**
+- **Teams change the analysis, not just the labels.** A dependency that crosses teams weighs twice as
+  much in its risk score as one inside a team. A space linked to an Atlassian Team takes that team, so two spaces run by one team are not a
+  cross-team dependency. A work item's Jira Team field takes precedence. Where neither is set, the space
+  stands in. Every answer says which source it used.
+- **People's teams, from the graph.** Each owner's Atlassian Teams come from `atlassianUserInTeams`.
+  For teams linked to a space, they decide who can bridge inside the team when a work item has no owner,
+  and which human answers for work an AI agent owns.
+- **As the person asking, always.** Curated queries `atlassianTeamsBySpace` and `atlassianUserInTeams`
+  run through `requestTeamworkGraph` as the user, never as the app. Nothing is cached across people.
+- **Hardened against the failures we met live:**
+  - errors that arrive with HTTP 200;
+  - rows silently missing when a scope is absent;
+  - 25-row pages that keep going;
+  - rate limits (with backoff);
+  - a 5-second timeout per lookup;
+  - an error about one record (16 Dec), which skips that person only.
+
+  A refusal for the whole site is asked once per request, falls back, and says so in one sentence.
+
+**Proof.** On our demo site, people's Atlassian Teams have loaded without an error since 16 Dec.
+**PENDING (B3):** the Marketing team named on the map and in the Broker's answer.
+
+**What's next.** The graph also knows who reviewed whose pull requests and who co-wrote which
+Confluence pages. Read as the viewer, those become new "who does talk" signals beside Jira comments. The
+queries are designed (`docs/twg-talk-map.md`); our demo site's graph holds no such activity for its
+demo owners yet (checked 21 Dec), so we didn't ship a signal we couldn't show.
+
+**In the video:** chapter 4:15, "Teamwork Graph".
 
 ---
 
 ## Form fields
 
 - **Category:** Apps for Software Teams.
-- **Bonus prizes:** Best Agents (Rovo), Best app with Atlassian MCP, Best Teamwork Graph integration.
+- **Bonus prizes:** Best Rovo Agent, Best MCP App, Best Teamwork Graph Integration (the names on the
+  form may differ; tick all three).
 - **Built with:** forge, jira, rovo, atlassian-mcp, teamwork-graph, javascript, node.js, custom-ui,
   ui-kit, forge-storage, esbuild. The public demo also uses vercel and gemini.
 - **Try it out:** https://faultline-demo-gamma.vercel.app (the repository is private).

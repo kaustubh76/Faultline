@@ -1,15 +1,15 @@
 # Faultline: demo video script
 
 For you to record on one-atlas-dzhu, which runs the **production** build since 21 Dec (the build judges
-install). The core story runs 3:00, inside the 5:00 limit; judges may stop at 3:00, so the bonus segments
-come after it, each with its own title card.
+install). The core story runs 3:00; the bonus chapters follow, each with its own title card, and the
+whole video ends by 4:50, inside the 5:00 limit.
 
 What is on screen:
 - **0:00–1:50, the Sample org** inside Jira's Faultline tab. It is labelled on the page itself; add a
   "sample data" caption for the whole segment. (The real cast didn't run by the Fri 18 cutoff, so the
   sample carries the headline story.)
 - **1:50–3:00, live data:** the Broker on MOBL's current sprint, then Claude Code on MOBL-43.
-- **Bonus segments:** live.
+- **3:00–4:50, the bonus chapters:** live (Rovo agent, MCP, Teamwork Graph).
 - **Last-resort fallback:** the public demo (https://faultline-demo-gamma.vercel.app), only for a cutaway
   if a live shot fails. Label it "public demo site" on screen.
 
@@ -53,17 +53,28 @@ page runs; the sample's dates are fixed, and its "today" is 7 Dec 2026.
 
 Live numbers come from the screen on the day; don't say one before you've seen it.
 
-## Bonus segments (after 3:00, about 30 s each)
+## Built for agents: the bonus chapters (3:00–4:50)
 
-1. **Best Agents:** in Rovo Chat, "Open a bridge on <the pair from step 4>". The Broker names the two
-   work items and asks to confirm; confirm; cut to the blocked item, where the new comment mentions both
-   owners. Show the comment only if it has been seen to land (Monday's check); otherwise show the
-   confirmation, then open the same bridge from the Faultline tab's **Open a bridge**.
-2. **Best app with Atlassian MCP:** `claude mcp list` showing Faultline connected, then the
-   `who-to-talk-to` tool call and its JSON answer, then the skill file.
-3. **Teamwork Graph:** the notes line showing where teams came from, and the code path that asks the
-   Teamwork Graph first, as the user. On the demo site the graph answers, but no Atlassian Team is linked
-   to a space, so the Team field and the spaces stand in, and the answer says so.
+Open with a 2-second title card, "Built for agents", then one chapter per bonus, each starting with its
+own small title card ("Rovo agent", "MCP", "Teamwork Graph") so a bonus judge can jump straight to it.
+YouTube chapters: `docs/youtube-description.md`.
+
+| Time | On screen | Voice-over (in your own words) |
+| --- | --- | --- |
+| 3:00 | **Rovo agent.** From Monday's screen recording (B5): the question, the Broker's answer, "Open a bridge on MOBL-4 and MOBL-8", the confirmation, then MOBL-8 in Jira with the new comment mentioning both owners. Show the follow-up suggestion under an answer if Rovo displayed it | "The Broker doesn't just report. It offers to act, and acts only after you confirm: one comment on both work items, both owners and a bridge person tagged, a 15-minute sync proposed." |
+| 3:25 | "Did the bridge on MOBL-4 and MOBL-8 work?" and the Broker's status answer. If B6 worked: 5 s of the Broker's answer inside Jira (the comment it wrote, or the automation rule's comment) | "Then it checks back on its own: every hour, one nudge after two days if nobody has talked, and Connected when they do. And when the other side is owned by an AI agent, it names the human who answers for it." |
+| 3:40 | **MCP.** Terminal: `claude mcp list` with `faultline: ✔ Connected`, then `claude "What in MOBL's backlog isn't ready for the next sprint?"`. Two `find-fault-lines` calls (backlog, current sprint) and the answer | "Coding agents get the same engine over MCP: three read tools, structured answers, run as you. Here Claude checks the backlog: which items wait on work that lands after the sprint ends, and who owns it. Read-only on purpose: agents look, people decide." |
+| 4:15 | **Teamwork Graph.** The Marketing team's profile showing the link to Marketing Content, then the Faultline tab: the map with "Marketing", the notes line ("Teams come from the Team field where it is set, and otherwise from the Atlassian Team linked to the space, or the space itself."), and a fault line reading "Crosses Team Vault and Marketing" | "Team structure comes from the Teamwork Graph, read as you. It decides what counts as a cross-team dependency, who can bridge inside a team, and who answers for agent-owned work. Next, the graph's pull-request reviews and co-written pages become more 'who talks' signals." |
+| 4:45 | End card: Faultline, the public demo URL | (silence, or "Faultline.") |
+
+**Before you record the chapters:**
+- **Rovo agent:** use Monday's recording (B5). If it wasn't recorded, open a bridge live on MOBL-43 → MOBL-47
+  instead (not MOBL-12 → MC-42, which has comments from 15 Dec).
+- **MCP:** dry-run the backlog question once first. If the answer is long, keep the two tool calls and the
+  first lines of the answer on screen, and cut.
+- **Teamwork Graph:** only if the team link worked (B3, checked by `find-fault-lines` on MC). If it
+  didn't, show the notes line and a "Crosses Team …" explanation from MOBL, and say that teams come from
+  the Team field or the Teamwork Graph when a team is linked to the space.
 
 ## Backup shots
 
