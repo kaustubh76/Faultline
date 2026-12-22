@@ -227,9 +227,9 @@ socio-technical congruence (Cataldo, Herbsleb and Carley), not on a guess.
 | The same actions over MCP: three runs of 12 calls, 1–10 s each; "implement MOBL-43" asked first | 16 Dec | Claude Code |
 | 198 tests in 29 files, including the brief end to end on a mock Jira REST server | 22 Dec | `npm test` |
 
-**In the video (2:12, all live on our demo site):** 0:23 the Broker on the live sprint; 0:54 work
-starts and the Broker comments (Jira Automation); 1:16 a bridge drafted, corrected and confirmed; 1:32
-"did it work?" → Connected; 1:46 the lead's view in the Faultline space page.
+**In the video (2:59, a live screen recording):** 0:23 the Faultline tab on live data; 0:57 the
+Broker in Rovo on the live sprint; 1:29 the work-start comment on MOBL-47 (Jira Automation); 1:55 the bridge,
+drafted, corrected and confirmed; 2:15 "did it work?" → Connected; 2:28 the deployed demo site.
 
 ### Also in Faultline (not entered for another bonus)
 - **MCP for coding agents.** The Broker's four actions are also MCP tools (`rovo:mcp`). With the

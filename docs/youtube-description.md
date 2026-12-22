@@ -20,15 +20,17 @@ agent that briefs the conversation, opens it with your consent and follows up un
 connect), and for coding agents (MCP tools for Claude Code and other clients). Everything is computed as the
 person asking, so it only uses what they can already see. It never ranks people.
 
-0:00 The problem: Jira shows the link, not the silence
-0:23 Faultline Broker, a Rovo agent, on the live sprint
-0:54 Work starts, and the Broker says who to talk to (Jira Automation)
-1:16 Open a bridge: drafted by the Broker, posted only after you confirm
-1:32 It follows up until the owners connect
-1:46 The lead's view: the Faultline space page
-2:00 Faultline
+0:00 The problem: two owners who never talk
+0:12 Live: Atlassian Home, into Jira, the Faultline tab
+0:23 Two maps, congruence, and why this one is risk 100
+0:57 Faultline Broker in Rovo, on the live sprint
+1:29 Jira Automation: the Broker speaks up when work starts
+1:55 A bridge drafted by the Broker, confirmed by a person
+2:15 Followed up until Connected
+2:28 The deployed demo site: the loop closes, congruence 74%
+2:44 Faultline
 
-Everything in the video is live on our demo Jira site, recorded on 22 Dec 2026. The narration is
+Everything in the video is a live screen recording of our demo Jira site and the deployed demo website, recorded on 22 Dec 2026. The narration is
 text-to-speech. A Sample org (a fictional company, labelled on screen) ships with the app so you can try
 it without data.
 
