@@ -78,3 +78,17 @@ Forge, Rovo, MCP or the Teamwork Graph should point at a line here.
 | Atlassian's consent screen ("Claude Code is requesting access to Faultline") shows an **empty, greyed-out Site picker**, and Accept stays disabled, until an org admin turns on the app's tools: Administration › Apps › Sites › site › Connected apps › Faultline › Details › Tools › **Enable tools**. After that, the site appears and Accept works. A **development** install can expose its tools; no production install is needed. | Live, 16 Dec 04:20–04:57Z; matches a developer community report for a production install |
 | The Rovo MCP server's domain settings allow `http://localhost:*/**` and `http://127.0.0.1:*/**` by default. Claude Code's OAuth callback is `http://localhost:<port>/callback`, so keep them. | Atlassian support, "Available Atlassian MCP server domains" |
 | Jira's `/rest/api/3/search/jql` returns 200 with 0 issues for `key = MOBL-999` or `project = NOPE`, a key that doesn't exist, rather than 400. `GET /issue/MOBL-999` and `GET /project/NOPE` return 404. | API, 16 Dec |
+
+## The Broker's loop, live on production (22 Dec 2026)
+
+Production Forge 7949f04 on one-atlas-dzhu. The other session drove Rovo Chat in Chrome; the counts come from `forge logs` and the developer console. Timestamps are IST.
+
+| Fact | How we know |
+| --- | --- |
+| **Bridge from Rovo Chat, with a brief.** At 15:51 the Broker showed Rovo's "Please review" card with the brief, and opened the bridge on Confirm. Comments 84913 (MOBL-4) and 84914 (MOBL-8) both end "To settle: Agree how the User Interface Revisions in MOBL-4 affect the Password security update in MOBL-8 before the Baltimore Sprint 24 ends on 22 Dec." | Jira comments, 22 Dec |
+| **The loop closed by itself.** An owner reply on MOBL-8 mentioning Cassi Owens (84923, 15:51) was picked up by the next hourly run: `FAULTLINE_BRIDGES {"checked":1,"nudged":0,"connected":1,"stale":0}` at 16:12:42. At 16:15, "Did the bridge on MOBL-4 and MOBL-8 work?" got "Yes, the bridge worked … now marked as Connected". | `forge logs -e production`; Rovo Chat |
+| **S5, response time.** 7 live Rovo questions, each `FAULTLINE_ACTION` 1.1–3.9 s and ok; every answer was on screen within 16 s. In context, Rovo beside MOBL-12 answered "talk to Cassi Owens regarding MC-42", risk 100. | `forge logs`; stopwatch |
+| **Production health.** Over 24 h: 31 invocations, 100% success, 0 errors, P50 401 ms, P95 3,422 ms. | Developer console › Monitoring, 22 Dec |
+| **MCP for coding agents.** "Expose tools to MCP-compatible apps" is Enabled for the production install. | Atlassian Administration, 22 Dec |
+| **A fresh reply now counts as talking.** One mention seconds old scored coverage 0.99999, so MOBL-4 → MOBL-8 stayed a "fault line" at risk 0 while its bridge read Connected. Fixed in `60f924f`: risk 0 counts as covered. The public site also shows any connected bridge as healed (`f4c67c0`), and it now reads the brief back from the bridge comments. | `/api/space?key=MOBL`, 22 Dec 16:00 |
+| **Not verified.** A Jira Automation rule calling the Broker (blocked on the Automation-to-Rovo Connect consent), Rovo Studio's view of the skills, an MCP sign-in on the production install, and app sharing (Distribution: Not sharing). | Not done as of 22 Dec 16:30 |

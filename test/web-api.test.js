@@ -578,6 +578,11 @@ test('bridge: what to settle is posted on both work items and returned with the 
       assert.ok(all.includes('To settle: '), `${key}: the "To settle" line`);
       assert.ok(all.includes(agenda), `${key}: the agenda`);
     }
+    // Read back from Jira's comments, as the site's views see it.
+    const rec = await readBridge(requestClient(readConfig(site.env)), tokens, ledger);
+    assert.equal(rec.agenda, agenda, 'the brief survives the round trip through Jira');
+    const view = await api.space({ key: ledger.replace(/-\d+$/, '') });
+    assert.equal(view.body.bridges.find((b) => b.from === tokens && b.to === ledger)?.agenda, agenda, 'and reaches the page');
 
     // The cast's other dependency (its owners already talk), bridged with an agenda that isn't text.
     const other = { from: site.keyOf('Upgrade Postgres'), to: site.keyOf('Ledger read replicas') };

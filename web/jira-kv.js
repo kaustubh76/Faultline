@@ -8,13 +8,15 @@
  * first form). So:
  *  - get('bridge:A__B') finds those comments, rebuilds the record (opened when, by which comments,
  *    the two owners) and works out its state with the same rule the hourly job uses
- *    (evaluateBridge): open, connected once the owners talk, stale after 7 days;
+ *    (evaluateBridge): open, connected once the owners talk, stale after 7 days, and the
+ *    "To settle" brief when the comments carry one;
  *  - set() does nothing: posting the comments was the write.
  * A bridge opened inside Jira shows here, one opened here shows in Jira's comments, and a cold
  * server can never post the same bridge twice.
  */
 import { getComments, isFaultlineComment } from '../src/data/jira.js';
 import { evaluateBridge } from '../src/engine/bridges.js';
+import { cleanAgenda } from '../src/bridge.js';
 
 const BRIDGE = /^bridge:([A-Z][A-Z0-9_]+-\d+)__([A-Z][A-Z0-9_]+-\d+)$/;
 const PAIR_MS = 10 * 60 * 1000; // the two comments of one bridge are posted seconds apart
@@ -28,6 +30,14 @@ export const isBridgeComment = (c, otherKey) => {
   const first = firstParagraph(c);
   return first.startsWith(`Faultline: this work depends on ${otherKey}.`) || first.startsWith(`Faultline: ${otherKey} depends on this work.`);
 };
+/** The bridge's brief, from the comment's "To settle: …" paragraph (src/bridge.js writes it), or null. */
+export function agendaOf(c) {
+  for (const p of c?.body?.content ?? []) {
+    const t = (p.content ?? []).filter((n) => n.type === 'text').map((n) => n.text).join('');
+    if (t.startsWith('To settle: ')) return cleanAgenda(t);
+  }
+  return null;
+}
 const isNudge = (c) => isFaultlineComment(c) && /suggested you connect|a reminder that/.test(JSON.stringify(c?.body ?? ''));
 
 async function humanAssignee(client, key) {
@@ -69,7 +79,8 @@ export async function readBridge(client, from, to, nowMs = Date.now()) {
   // "nudged" means the hourly job in Jira posted its one reminder; until then it is still open.
   if (status === 'nudged' && !comments.some(isNudge)) status = 'open';
   const connectedAt = status === 'connected' ? firstContact(bridge, comments) : null;
-  return { ...bridge, status, ...(connectedAt ? { connectedAt } : {}) };
+  const agenda = pair.map(agendaOf).find(Boolean) ?? null;
+  return { ...bridge, status, ...(connectedAt ? { connectedAt } : {}), ...(agenda ? { agenda } : {}) };
 }
 
 export function jiraKv(client, { now = () => Date.now() } = {}) {
