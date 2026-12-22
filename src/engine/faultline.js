@@ -38,6 +38,14 @@ const DAY = 86400000;
 export const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 /**
+ * A dependency is covered when its owners talk enough that it carries no risk. Coverage reaches 1
+ * at the talking threshold, but every interaction decays from the moment it happens, so a reply
+ * posted seconds ago sits just under it (1.99999 of 2.0). Its risk rounds to 0: that is covered
+ * too, so a fresh reply never reads as "not enough to count as talking".
+ */
+export const isCovered = (r) => r.coverage >= 1 || r.risk === 0;
+
+/**
  * Tie strength between people from timestamped interactions,
  * recency-weighted with an exponential half-life.
  * Returns Map<pairKey, {strength, counts:{channel:n}}>.
@@ -226,7 +234,7 @@ export function analyse(snap, opts = {}) {
   const congruence = total ? met / total : 1;
 
   const faultLines = requirements
-    .filter((r) => r.coverage < 1)
+    .filter((r) => !isCovered(r))
     .sort((x, y) => y.risk - x.risk || y.weight - x.weight)
     .map((r) => ({ ...r, explanation: explain(r, personById, snap.teams) }));
 

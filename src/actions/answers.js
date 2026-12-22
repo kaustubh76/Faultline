@@ -108,7 +108,7 @@ export function coordinationAnswer(snapshot, key, opts = {}) {
         open: q.risk >= OPEN_RISK,
         deadline: deadlineText(q),
         ...(q.started ? { workStarted: true } : {}),
-        explanation: fault && q.coverage < 1 ? fault.explanation : 'The two owners are in recent contact.',
+        explanation: fault ? fault.explanation : 'The two owners are in recent contact.',
         bridge: q.broker ? name(q.broker.id) : null,
         ...(q.state === 'agent-owned' ? { accountableHuman: q.steward ? name(q.steward.id) : 'not known yet' } : {}),
       };

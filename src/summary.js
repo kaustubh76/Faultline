@@ -1,4 +1,5 @@
 /** Pure: turns an analysis into the compact, display-ready view the UI and Rovo use. */
+import { isCovered } from './engine/faultline.js';
 
 const JIRA_CHANNELS = ['comment', 'mention'];
 const round = (x, d = 2) => +Number(x ?? 0).toFixed(d);
@@ -40,7 +41,7 @@ export function summarise(snapshot, result, notes, extra = {}) {
       factors: f.factors ? Object.fromEntries(Object.entries(f.factors).map(([k, v]) => [k, round(v)])) : null,
       counts: Object.fromEntries(JIRA_CHANNELS.map((c) => [c, f.counts?.[c] ?? 0])),
     })),
-    covered: result.requirements.filter((r) => r.coverage >= 1).slice(0, 50).map((r) => ({
+    covered: result.requirements.filter(isCovered).slice(0, 50).map((r) => ({
       ...common(r),
       owners: [name.get(r.a) ?? 'Unassigned', name.get(r.b) ?? 'Unassigned'],
     })),
