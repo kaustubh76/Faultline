@@ -12,13 +12,30 @@ const r1 = (x) => Math.round(x * 10) / 10;
 
 export const cellKey = (c) => c.teams.join('|');
 
-/** The busiest teams first, at most MAX_TEAMS, as [{ id, name, graph }] (graph: from the Teamwork Graph). */
+/**
+ * Teams that are on at least one dependency. A team that only talks (common when Atlassian Teams
+ * overlap, as everyone in a small org is in most of them) adds lines but no fault line to read.
+ */
+const dependencyTeams = (cells) => new Set(cells.filter((c) => c.required > 0).flatMap((c) => c.teams));
+
+/** How many teams talk here but share no dependency, so the map leaves them off. */
+export const quietTeams = (cells = []) => {
+  const deps = dependencyTeams(cells);
+  return new Set(cells.flatMap((c) => c.teams).filter((t) => !deps.has(t))).size;
+};
+
+/**
+ * The teams on the map: those on a dependency, busiest first, at most MAX_TEAMS, as
+ * [{ id, name, graph }] (graph: the team came from the Teamwork Graph).
+ */
 export function rankTeams(cells) {
+  const deps = dependencyTeams(cells);
   const weight = new Map();
   const label = new Map();
   const graph = new Set();
   for (const c of cells) {
     c.teams.forEach((t, i) => {
+      if (!deps.has(t)) return;
       weight.set(t, (weight.get(t) ?? 0) + c.required + c.actual / 10);
       label.set(t, c.names?.[i] ?? t);
       if (c.graph?.[i]) graph.add(t);
@@ -170,5 +187,7 @@ export function renderMap(view, { layer = 'both', focus = null, width = 600, hei
       + `<text x="${r1(x)}" y="${r1(y - 1)}" text-anchor="middle" class="nodelabel${size}">${esc(name)}</text>`
       + `<text x="${r1(x)}" y="${r1(y + (nr < 30 ? 11 : 13))}" text-anchor="middle" class="nodesub${size}${faults ? ' bad' : ''}">${faults ? plural(faults, 'fault') : 'no faults'}</text></g>`;
   }
-  return DEFS + talk + deps + hits + nodes;
+  const quiet = quietTeams(cells);
+  const note = quiet ? `<text x="${r1(W - 10)}" y="${r1(H - 10)}" text-anchor="end" class="maptext mapnote">${plural(quiet, 'more team')} talk here but share no dependency, so they are left off</text>` : '';
+  return DEFS + talk + deps + hits + nodes + note;
 }

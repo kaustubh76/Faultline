@@ -14,6 +14,21 @@ test('one node per team, busiest first, never more than ten', () => {
   assert.equal(count(renderMap(many, { width: 640, height: 380 }), /<g class="team/g), MAX_TEAMS);
 });
 
+test('teams that only talk, with no dependency between them, are left off the map and counted (22 Dec)', () => {
+  // A live site where everyone is in most Atlassian Teams: six graph teams that only talk to each
+  // other, next to two teams that share a fault line.
+  const talkOnly = Array.from({ length: 6 }, (_, i) => ({ teams: [`g${i}`, `g${(i + 1) % 6}`], names: [`G${i}`, `G${(i + 1) % 6}`], required: 0, actual: 4, links: 0, forward: 0, coverage: null, gap: 'none' }));
+  const fault = { teams: ['orbit', 'mkt'], names: ['Team Orbit', 'Marketing'], required: 2, actual: 0, links: 2, forward: 2, coverage: 0, gap: 'fault' };
+  const talk = { teams: ['orbit', 'g0'], names: ['Team Orbit', 'G0'], required: 0, actual: 9, links: 0, forward: 0, coverage: null, gap: 'none' };
+  const teamMatrix = [...talkOnly, fault, talk];
+  assert.deepEqual(rankTeams(teamMatrix).map((t) => t.name), ['Team Orbit', 'Marketing']);
+  const svg = renderMap({ teamMatrix }, { width: 640, height: 380 });
+  assert.equal(count(svg, /<g class="team/g), 2);
+  assert.equal(count(svg, /class="talk/g), 0, 'no talk lines to teams that are not on the map');
+  assert.match(svg, /6 more teams talk here but share no dependency, so they are left off/);
+  assert.doesNotMatch(renderMap(view, { width: 640, height: 380 }), /left off/, 'the sample has none');
+});
+
 test('arrows follow the direction of the links', () => {
   const one = (forward, links) => renderMap({ teamMatrix: [{ teams: ['a', 'b'], names: ['A', 'B'], required: 1, actual: 0, links, forward, coverage: 0, gap: 'fault' }] }, { width: 600, height: 380 });
   assert.match(one(1, 1), /class="dep fault"[^>]*marker-end/);
