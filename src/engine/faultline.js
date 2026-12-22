@@ -396,6 +396,9 @@ export function whoToTalkTo(snap, keys, opts = {}) {
     return {
       workItem: other,
       relation: r.link.type,
+      // Which side blocks which, worded as check-coordination words it: "MOBL-40 blocks MOBL-43".
+      // Without it an agent saw only "blocks" and could tell the story backwards.
+      dependency: `${r.from} ${r.link.type === 'relates' ? 'relates to' : 'blocks'} ${r.to}`,
       owner: people.get(otherAssignee)?.name ?? 'Unassigned',
       ownerIsAgent: people.get(otherAssignee)?.kind === 'agent',
       coordination: r.state,
