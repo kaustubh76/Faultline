@@ -53,7 +53,7 @@ Where it shows up:
 
 | Surface | What it does |
 | --- | --- |
-| **Space page** (a Faultline tab in every software space) | The two-layer team map, the fault lines with "why this risk", bridges, "My work", Copy summary for standup, a Sample org |
+| **Space page** (a Faultline tab in every software space) | A verdict, four tiles and the two-layer team map, then tabs: **Triage** (the fault lines riskiest first, each with a case file: the dependency drawn as a crack between its owners, why this risk, evidence, who can bridge it, and the next best action), **Ship window** (which blockers land after the sprint), **Teams** (the team seams) and **Agents** (what Faultline offers Rovo and coding agents). Also "My work", Copy summary for standup, and a Sample org |
 | **Work item panel** | This work item's dependencies, their state and bridge status |
 | **Faultline Broker** (Rovo agent) | "Which dependencies could derail the current sprint?", "Which teams need to talk?", "Who do I need to talk to before I start this?" It drafts what the owners need to settle, opens a bridge only after you confirm, and reports whether it worked. |
 | **MCP tools** (Claude Code, Cursor) | `who-to-talk-to` before an agent changes code for a work item, plus `check-coordination` and `find-fault-lines`, and `open-bridge` only after the developer says yes. An open-source `SKILL.md` makes the agent ask first. |
@@ -129,8 +129,8 @@ answers only by calling Faultline's read tools. Opening a real bridge there asks
    Graph team scopes need an org admin.) **PENDING:** the production installation link.
 2. Open any **software** space and choose the **Faultline** tab in the row of tabs at the top (it may
    be under **More**). Choose **Sample org**: the full experience at once, on labelled fictional data.
-   Click a team, open a fault line's details, **Open a bridge**, and watch it turn Connected. **Reset
-   the sample** starts it again.
+   The **Triage** tab opens the case file of the riskiest fault line. Click **Open a bridge via Priya
+   Nair** and watch it turn Connected. **Reset the sample**, in the card under the queue, starts it again.
 3. **This space** analyses your own linked work items. Faultline reads only what you can see. To try it
    on an empty site: link two work items in different spaces with "blocks", assign them to two people,
    and press **Refresh**.
@@ -141,7 +141,7 @@ answers only by calling Faultline's read tools. Opening a real bridge there asks
 6. Optional, MCP (needs Rovo and an admin toggle): Atlassian Administration › Apps › Sites › your site ›
    Connected apps › Faultline › Details › Tools › **Enable tools**. Then
    `claude mcp add --transport http faultline https://mcp.atlassian.com/forge/bc746c7d-ea02-4923-90db-b8e49ec83118`,
-   `claude mcp login faultline`, and copy the skill from the space page's **Copy SKILL.md**.
+   `claude mcp login faultline`, and copy the skill from the Faultline tab's **Agents** tab (**Copy SKILL.md**).
 
 **PENDING (judge rehearsal, Mon 21):** the measured time for steps 1–4 on a fresh site.
 
