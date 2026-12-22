@@ -194,7 +194,11 @@ socio-technical congruence (Cataldo, Herbsleb and Carley), not on a guess.
 - **It works where teams already are:**
   - Rovo Chat;
   - beside the work item you're looking at, with no key to type;
-  - Jira Automation: a manual rule, "Faultline check before work starts", hands the work item to the Broker (read-only) and posts its answer as a comment authored by Faultline Broker;
+  - Jira Automation, as a pipeline around the moments that matter. Every rule hands the Broker a read-only question, and every comment is authored by Faultline Broker:
+    - **work starts:** "Faultline: talk before you start" fires when a blocked work item moves to In Progress. That's when the risk jumps, because the blocked work has begun. It tells the assignee who to talk to and why now, and ends with the exact request that opens a bridge. Work with no blocker, or no gap, gets nothing;
+    - **on demand:** "Faultline check before work starts" (a manual rule);
+    - **sprint start:** "Faultline sprint briefing" emails the person who starts a sprint the riskiest dependencies and the team seams. It is set up and fires when the next sprint starts; it hasn't fired yet;
+    - **already built in:** a risky new cross-team link is flagged as it's created (a Forge trigger), and every hour the open bridges are followed up.
   - three reusable Rovo skills (`check-dependencies-before-work`, `review-sprint-coordination`,
     `open-a-bridge`; **PENDING, B5:** seen in Rovo Studio);
   - the same four actions as MCP tools, so a coding agent asks who to talk to before it writes code.
@@ -216,6 +220,7 @@ socio-technical congruence (Cataldo, Herbsleb and Carley), not on a guess.
 | The bridge turns Connected after an owner's reply | 22 Dec, 16:12 IST | the production log, then "did it work?" |
 | The Broker beside a work item, with no key: "talk to Cassi Owens regarding MC-42", risk 100 | 22 Dec | Rovo beside MOBL-12 |
 | The Broker inside Jira Automation: run on MOBL-12, it called who-to-talk-to and check-coordination (3.1 s each) and commented "the assignee should talk to Cassi Owens regarding MC-42 (Marketing Campaign Launch)" | 22 Dec, 16:28 IST | MOBL-12, the production log |
+| The pipeline fires by itself: MOBL-43 moved to In Progress, and the Broker commented that its assignee should talk to Mitch Davis about MOBL-40 (risk 60, work started, sprint ends today), ending with "Ask Faultline Broker: Open a bridge on MOBL-40 and MOBL-43". MOBL-22, which has no blocker, moved too and got nothing | 22 Dec, 16:48 IST | MOBL-43, MOBL-22, the rule's audit log, the production log |
 | Production, last 24 hours: 31 invocations, 100% success, 0 errors, P50 401 ms, P95 3.4 s, each action charted separately | 22 Dec | the developer console's Monitor |
 | The same actions over MCP: three runs of 12 calls, 1–10 s each; "implement MOBL-43" asked first | 16 Dec | Claude Code |
 | 195 tests in 28 files, including the brief end to end on a mock Jira REST server | 22 Dec | `npm test` |
