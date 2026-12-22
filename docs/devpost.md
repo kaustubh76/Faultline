@@ -194,7 +194,7 @@ socio-technical congruence (Cataldo, Herbsleb and Carley), not on a guess.
 - **It works where teams already are:**
   - Rovo Chat;
   - beside the work item you're looking at, with no key to type;
-  - Jira Automation (**PENDING, B4:** the rule is built: manual trigger, then Use agent → Faultline Broker; it waits for the one-time Automation-to-Rovo connection);
+  - Jira Automation: a manual rule, "Faultline check before work starts", hands the work item to the Broker (read-only) and posts its answer as a comment authored by Faultline Broker;
   - three reusable Rovo skills (`check-dependencies-before-work`, `review-sprint-coordination`,
     `open-a-bridge`; **PENDING, B5:** seen in Rovo Studio);
   - the same four actions as MCP tools, so a coding agent asks who to talk to before it writes code.
@@ -215,6 +215,7 @@ socio-technical congruence (Cataldo, Herbsleb and Carley), not on a guess.
 | A bridge opened from Rovo, with "To settle", on MOBL-4 and MOBL-8 | 22 Dec, 15:51 IST | the two Jira work items |
 | The bridge turns Connected after an owner's reply | 22 Dec, 16:12 IST | the production log, then "did it work?" |
 | The Broker beside a work item, with no key: "talk to Cassi Owens regarding MC-42", risk 100 | 22 Dec | Rovo beside MOBL-12 |
+| The Broker inside Jira Automation: run on MOBL-12, it called who-to-talk-to and check-coordination (3.1 s each) and commented "the assignee should talk to Cassi Owens regarding MC-42 (Marketing Campaign Launch)" | 22 Dec, 16:28 IST | MOBL-12, the production log |
 | Production, last 24 hours: 31 invocations, 100% success, 0 errors, P50 401 ms, P95 3.4 s, each action charted separately | 22 Dec | the developer console's Monitor |
 | The same actions over MCP: three runs of 12 calls, 1–10 s each; "implement MOBL-43" asked first | 16 Dec | Claude Code |
 | 195 tests in 28 files, including the brief end to end on a mock Jira REST server | 22 Dec | `npm test` |
