@@ -35,6 +35,7 @@ const failure = (r) => ({
   ...(r.body.status ? { status: r.body.status } : {}),
   ...(r.body.timeout ? { timeout: true } : {}),
   ...(r.body.notConnected ? { notConnected: true } : {}),
+  ...(r.body.notFound ? { notFound: true } : {}),
 });
 
 function remember(next) {
@@ -62,13 +63,13 @@ function askPasscode(retry) {
   });
 }
 
-async function openBridge({ from, to }) {
+async function openBridge({ from, to, agenda = '' }) {
   // Don't ask for a passcode the site can't use.
   if (live?.writes === false) return { error: 'Bridge not opened: opening bridges is switched off on this site right now.' };
   for (let attempt = 0; attempt < 3; attempt++) {
     const passcode = store.get() ?? await askPasscode(attempt > 0);
     if (!passcode) return { error: 'Bridge not opened: it needs the demo passcode.' };
-    const r = await post('bridge', { from, to, passcode });
+    const r = await post('bridge', { from, to, passcode, ...(agenda ? { agenda } : {}) });
     if (r.status === 401 && r.body.passcode) { store.clear(); continue; }
     if (!r.ok) return failure(r);
     store.set(passcode);
@@ -83,6 +84,7 @@ export async function invoke(name, payload = {}) {
     const space = currentSpace();
     if (space) q.set('key', space);
     if (payload.force) q.set('force', '1');
+    if (payload.sprint) q.set('sprint', payload.sprint); // the Ship window: current, next or backlog
     const r = await call(`space?${q}`);
     if (!r.ok) {
       if (r.body.notConnected) document.dispatchEvent(new CustomEvent('faultline:live', { detail: { notConnected: true } }));
@@ -106,6 +108,17 @@ export const liveApi = {
   async chat(messages, space) {
     const r = await post('chat', { messages, space });
     return r.ok ? r.body : failure(r);
+  },
+  /** Runs one of Faultline's read actions exactly as an agent would: { tool, input, result, ms }. */
+  async tool(name, input = {}) {
+    const q = new URLSearchParams({ name });
+    for (const [k, v] of Object.entries(input)) if (v != null && String(v).trim()) q.set(k, String(v).trim());
+    const space = currentSpace();
+    if (space) q.set('space', space);
+    const t0 = performance.now();
+    const r = await call(`tool?${q}`);
+    const wall = Math.round(performance.now() - t0);
+    return r.ok ? { ...r.body, wall } : { ...failure(r), wall };
   },
 };
 

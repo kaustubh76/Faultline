@@ -20,7 +20,7 @@ function title(f, sample) {
   return `${item(f.from, sample)} ${esc(VERB[f.linkType] ?? 'blocks')} ${item(f.to, sample)}`;
 }
 
-function evidence(f) {
+export function evidence(f) {
   if (f.state === 'agent-owned') return `<p>An agent owns one side. Agents don't have hallway conversations, so this dependency needs an accountable human whatever the talk map says.</p>`;
   if (f.state === 'unowned') return `<p>One side has no assignee, so no one owns the conversation yet.</p>`;
   const c = f.counts ?? {};
@@ -29,7 +29,7 @@ function evidence(f) {
     <p class="muted small">About two recent comment threads or mentions count as talking; older ones count for less.</p>`;
 }
 
-function whyRisk(f) {
+export function whyRisk(f) {
   const x = f.factors;
   if (!x) return '';
   const row = (label, value, frac, cls) => `<div class="fx"><span>${label}</span>${bar(frac, cls)}<span class="num">×${value.toFixed(2)}</span></div>`;
@@ -45,13 +45,13 @@ function whyRisk(f) {
   <p class="muted small">Risk = 100 × weight ${weight.toFixed(2)} × ${pct(open)} not covered ÷ 2.5, capped at 100: <b>${f.risk}</b>.</p>`;
 }
 
-function whoBridges(f) {
+export function whoBridges(f) {
   if (f.steward) return `<p><b>${esc(f.steward)}</b> is the human on the agent's team with the most contact with the other side, and the right person to own this conversation.</p>`;
   if (f.bridge) return `<p><b>${esc(f.bridge)}</b> has recent comment threads or mentions with both owners, the strongest two-step link between them.</p>`;
   return `<p>No one in the talk map has recent contact with both sides. A bridge still comments on both work items and mentions both owners.</p>`;
 }
 
-function timeline(b) {
+export function timeline(b) {
   if (!b) return '<p class="muted">No bridge yet.</p>';
   const steps = b.status === 'looped-in'
     ? [['Bridge opened', b.openedAt], ['Accountable human replied', b.connectedAt]]

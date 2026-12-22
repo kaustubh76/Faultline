@@ -11,12 +11,29 @@
   <div id="sample-banner" class="banner" hidden>Sample org (Northwind Pay): demo data computed in your browser with the real Faultline engine, not your Jira. Nothing you do here is written anywhere. Switch to "This space" for your own work.</div>
   <header class="top">
     <div class="left">
-      <div class="brand"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" class="logo-bg"/><path d="M5 18 L10 11 L13 14 L19 6" class="logo-line"/></svg>Faultline</div>
+      <div class="brand"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" class="logo-bg"/><path d="M3 13 L7 13 L9 7 L12 18 L14.5 10 L16.5 14 L21 14" class="logo-line"/></svg>Faultline<span class="brand-tag">who needs to talk before work ships</span></div>
       <h1 id="headline">Mapping who depends on whom, and who talks to whom…</h1>
       <div class="kpis">
-        <div><b id="cong">–</b><svg id="spark" class="spark" viewBox="0 0 72 22" role="img" hidden></svg><span>coordination congruence</span></div>
-        <div><b id="nfault" class="bad">–</b><span>open fault lines</span></div>
-        <div><b id="ndeps">–</b><span>dependencies analysed</span></div>
+        <button type="button" class="kpi" data-tile="all" aria-label="Coordination congruence: show every fault line">
+          <span class="kpi-l">Congruence</span>
+          <span class="kpi-v"><b id="cong">–</b><svg id="spark" class="spark" viewBox="0 0 72 22" role="img" hidden></svg></span>
+          <span class="kpi-s">dependency weight covered by talk</span>
+        </button>
+        <button type="button" class="kpi hot" data-tile="all" aria-label="Open fault lines: show them all">
+          <span class="kpi-l">Fault lines</span>
+          <span class="kpi-v"><b id="nfault" class="bad">–</b></span>
+          <span class="kpi-s">of <span id="ndeps">–</span> dependencies analysed</span>
+        </button>
+        <button type="button" class="kpi" data-tile="high" aria-label="High risk: filter the queue">
+          <span class="kpi-l">High risk</span>
+          <span class="kpi-v"><b id="nhigh">–</b></span>
+          <span class="kpi-s">risk 70 or more</span>
+        </button>
+        <button type="button" class="kpi" data-tile="soon" aria-label="Due within 14 days: filter the queue">
+          <span class="kpi-l">Due ≤ 14 d</span>
+          <span class="kpi-v"><b id="nsoon">–</b></span>
+          <span class="kpi-s"><span id="nstarted">–</span> with work already started</span>
+        </button>
       </div>
       <p id="status" class="muted" role="status"></p>
       <div class="row">
@@ -33,7 +50,7 @@
         <svg id="map" role="group" aria-label="Team map. Click a team or a line to focus on it."></svg>
         <div id="tip" class="tip" role="tooltip" hidden></div>
       </div>
-      <div class="row">
+      <div class="row maprow">
         <div class="seg" role="group" aria-label="Map layers">
           <button data-layer="both" aria-pressed="true">Both layers</button>
           <button data-layer="deps" aria-pressed="false">What blocks what</button>
@@ -45,61 +62,100 @@
     </div>
   </header>
 
-  <section>
-    <div class="listhead">
-      <h2>Fault lines, riskiest first</h2>
-      <div class="filters" role="group" aria-label="Filters">
-        <span id="focus-chip"></span>
-        <label class="tog"><input type="checkbox" id="high-only"> High risk only</label>
-        <label class="tog"><input type="checkbox" id="show-covered"> Show covered and low-risk</label>
-        <button class="btn subtle" id="copy-summary" type="button">Copy summary</button>
+  <nav class="tabs" role="tablist" aria-label="Views">
+    <button role="tab" id="tab-triage" data-tab="triage" aria-selected="true" aria-controls="view-triage">Triage <span class="tab-n" id="tabn-triage"></span></button>
+    <button role="tab" id="tab-ship" data-tab="ship" aria-selected="false" aria-controls="view-ship" tabindex="-1">Ship window</button>
+    <button role="tab" id="tab-teams" data-tab="teams" aria-selected="false" aria-controls="view-teams" tabindex="-1">Teams</button>
+    <button role="tab" id="tab-agents" data-tab="agents" aria-selected="false" aria-controls="view-agents" tabindex="-1">Agents <span class="tab-badge">Rovo</span></button>
+    <span class="tabs-keys muted" aria-hidden="true"><kbd>j</kbd><kbd>k</kbd> move · <kbd>b</kbd> bridge · <kbd>a</kbd> ask</span>
+  </nav>
+
+  <section id="view-triage" class="view" role="tabpanel" aria-labelledby="tab-triage">
+    <div class="triage">
+      <div class="queue-col">
+        <div class="listhead">
+          <div class="chips" role="group" aria-label="Filter the queue">
+            <button type="button" class="fchip-f" data-filter="all" aria-pressed="true">All</button>
+            <button type="button" class="fchip-f" data-filter="high" aria-pressed="false">High risk</button>
+            <button type="button" class="fchip-f" data-filter="soon" aria-pressed="false">Due ≤ 14 d</button>
+            <button type="button" class="fchip-f" data-filter="started" aria-pressed="false">Work started</button>
+            <button type="button" class="fchip-f" data-filter="agent" aria-pressed="false">Agent-owned</button>
+            <button type="button" class="fchip-f" data-filter="bridged" aria-pressed="false">Bridged</button>
+          </div>
+          <span id="focus-chip"></span>
+        </div>
+        <div class="qtools">
+          <label class="tog"><input type="checkbox" id="show-covered"> Show covered and low-risk</label>
+          <button class="btn subtle sm" id="copy-summary" type="button">Copy summary</button>
+        </div>
+        <textarea id="summary-text" class="skilltext" readonly hidden aria-label="Summary of these fault lines, to copy"></textarea>
+        <div id="faults" class="queue" aria-label="Fault lines, riskiest first"></div>
+        <section id="playground" class="card pgcard" hidden>
+          <h3>Link two work items</h3>
+          <p class="muted small">In Jira this is the issue-link trigger. It comments only on risky cross-team links, so teams aren't spammed.</p>
+          <form id="add-link" class="pgform">
+            <label>This work item<select id="pg-from"></select></label>
+            <label>blocks<select id="pg-to"></select></label>
+            <button class="btn" type="submit">Add dependency</button>
+          </form>
+          <div id="pg-out" class="verdict" role="status" hidden></div>
+          <div class="row"><button class="btn subtle sm" id="pg-reset" type="button">Reset the sample</button></div>
+        </section>
+      </div>
+      <div class="case-col">
+        <div id="case" class="case" aria-live="polite"></div>
+        <div id="case-live"></div>
       </div>
     </div>
-    <textarea id="summary-text" class="skilltext" readonly hidden aria-label="Summary of these fault lines, to copy"></textarea>
-    <p class="muted">Risk blends how hard the dependency blocks, how soon it is due, priority, and how little the owners have talked in 90 days. An early-warning signal, not a forecast. Open <b>Details</b> on any row to see why.</p>
-    <div id="faults"></div>
+    <p class="muted small riskhelp">Risk blends how hard the dependency blocks, how soon it is due, priority, and how little the owners have talked in 90 days. An early-warning signal, not a forecast.</p>
   </section>
 
-  <section id="playground" hidden>
-    <h2>Try it on the sample org</h2>
-    <p class="muted">Open a bridge on any fault line above and watch the map react. Or try the two things below. All of it runs the real engine on sample data in your browser.</p>
-    <div class="pg">
-      <div class="card">
-        <h3>Link two work items</h3>
-        <p class="muted small">In Jira this is the issue-link trigger. It comments only on risky cross-team links, so teams aren't spammed.</p>
-        <form id="add-link" class="pgform">
-          <label>This work item<select id="pg-from"></select></label>
-          <label>blocks<select id="pg-to"></select></label>
-          <button class="btn" type="submit">Add dependency</button>
-        </form>
-        <div id="pg-out" class="verdict" role="status" hidden></div>
-      </div>
-      <div class="card">
-        <h3>What a coding agent sees</h3>
-        <p class="muted small">Over MCP, Claude Code or another coding agent calls <code>who-to-talk-to</code> before changing code for a work item.</p>
-        <div class="pgform"><label>Before changing<select id="pg-agent"></select></label><button class="btn subtle" id="pg-copy" type="button">Copy</button></div>
-        <pre id="pg-term" class="term" tabindex="0" aria-label="who-to-talk-to output"></pre>
+  <section id="view-ship" class="view" role="tabpanel" aria-labelledby="tab-ship" hidden>
+    <div class="viewhead">
+      <div><h2>Ship window</h2><p class="muted">Does the work each dependency waits on land before the deadline? Late ones first.</p></div>
+      <div class="seg" role="group" aria-label="Which work">
+        <button data-sprint="current" aria-pressed="true">Current sprint</button>
+        <button data-sprint="next" aria-pressed="false">Next sprint</button>
+        <button data-sprint="backlog" aria-pressed="false">Backlog</button>
       </div>
     </div>
-    <div class="row"><button class="btn subtle" id="pg-reset" type="button">Reset the sample</button></div>
+    <div id="runway" class="runway"></div>
   </section>
 
-  <section id="agents" aria-labelledby="agents-h">
-    <h2 id="agents-h">Use Faultline with your coding agent</h2>
-    <p class="muted">Claude Code, Cursor and other MCP clients can ask Faultline who to talk to before they change code for a work item.</p>
-    <ol class="steps">
-      <li>An Atlassian admin turns on Faultline's tools: <b>Atlassian Administration › Apps › Sites › your site › Connected apps › Faultline › Tools</b>. MCP needs Rovo on the site.</li>
-      <li>Add the server to your agent: <code id="mcp-cmd" class="cmd"></code> <button class="btn subtle" id="mcp-copy" type="button">Copy command</button></li>
-      <li>Sign in from the same folder: <code class="cmd">claude mcp login faultline</code>, then approve in the browser. <code>claude mcp list</code> should show the <code>faultline:</code> line as Connected.</li>
-      <li>Give the agent the skill, so it checks before it builds: <button class="btn subtle" id="skill-copy" type="button">Copy SKILL.md</button> and save it as <code id="skill-path"></code></li>
-    </ol>
-    <textarea id="skill-text" class="skilltext" readonly hidden aria-label="SKILL.md"></textarea>
-  </section>
-
-  <section>
+  <section id="view-teams" class="view" role="tabpanel" aria-labelledby="tab-teams" hidden>
+    <div class="viewhead"><div><h2>Team seams</h2><p class="muted">Where teams depend on each other most and talk least. Conway's law, measured.</p></div></div>
+    <div id="seams" class="seams"></div>
     <h2>Team pairs</h2>
     <div id="pairs"></div>
     <details id="notes-wrap" hidden><summary>Partial data</summary><ul id="notes"></ul></details>
+  </section>
+
+  <section id="view-agents" class="view" role="tabpanel" aria-labelledby="tab-agents" hidden>
+    <div class="viewhead"><div><h2>Built for agents</h2><p class="muted lede">One Rovo agent, three reusable skills and four actions that other agents call as tools, plus an MCP server for coding agents. All of it is read from Faultline's own manifest.</p></div></div>
+    <div id="caps"></div>
+    <div id="agents-live"></div>
+    <div class="agent-grid">
+      <div class="card">
+        <h3>When an agent owns the work</h3>
+        <p class="muted small">AI agents take Jira work items now, and agents don't have hallway conversations. When either side of a dependency is owned by an agent, Faultline names the accountable human on the agent's team: the teammate with the most contact with the other side.</p>
+        <p class="small">In the sample org, <b>MOB-31</b> (Offline card wallet) is owned by an AI agent and blocked by <b>PLAT-12</b>. Faultline names <b>Zoe Laurent</b>.</p>
+        <div class="row"><button type="button" class="btn subtle" data-agent-owned>Ask who to talk to before PLAT-12</button></div>
+      </div>
+      <div class="card" id="agents">
+        <h3>Before code is written: coding agents</h3>
+        <p class="muted small">Claude Code, Cursor and other MCP clients call <code>who-to-talk-to</code> before they change code for a work item, and stop to ask you when a dependency has no conversation yet.</p>
+        <div class="pgform"><label>Before changing (sample org)<select id="pg-agent"></select></label><button class="btn subtle sm" id="pg-copy" type="button">Copy</button></div>
+        <pre id="pg-term" class="term" tabindex="0" aria-label="who-to-talk-to output"></pre>
+        <ol class="steps">
+          <li>An Atlassian admin turns on Faultline's tools: <b>Atlassian Administration › Apps › Sites › your site › Connected apps › Faultline › Tools</b>. MCP needs Rovo on the site.</li>
+          <li>Add the server to your agent: <code id="mcp-cmd" class="cmd"></code> <button class="btn subtle sm" id="mcp-copy" type="button">Copy command</button></li>
+          <li>Sign in from the same folder: <code class="cmd">claude mcp login faultline</code>, then approve in the browser.</li>
+          <li>Give the agent the skill, so it checks before it builds: <button class="btn subtle sm" id="skill-copy" type="button">Copy SKILL.md</button> and save it as <code id="skill-path"></code></li>
+        </ol>
+        <textarea id="skill-text" class="skilltext" readonly hidden aria-label="SKILL.md"></textarea>
+      </div>
+    </div>
+    <details class="excerpt"><summary>From manifest.yml</summary><pre id="manifest-excerpt" class="term" tabindex="0"></pre></details>
   </section>
   <p id="live" class="sr-only" aria-live="polite"></p>
   <footer class="muted">Faultline shows you only what you can see in Jira. It reports on dependencies and never ranks people. <span id="build" class="build"></span></footer>

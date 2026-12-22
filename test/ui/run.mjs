@@ -97,27 +97,74 @@ try {
     ok(await b.evaluate('document.activeElement?.dataset?.team === "pay"'), 'focus stays on the team');
     await b.key('Escape');
   });
-  await step('Details opens evidence, the risk breakdown and the bridge person in place', async () => {
-    await b.click('[data-toggle="IDN-77>PAY-142"]');
-    await b.waitFor('document.querySelector("#faults .detail")');
-    const d = await text('#faults .detail');
+  await step('the case file opens on the riskiest fault line: anatomy, evidence, risk breakdown, bridge person', async () => {
+    await b.click('[data-select="IDN-77>PAY-142"]');
+    await b.waitFor('document.querySelector(\'#case [data-case="IDN-77>PAY-142"]\')');
+    const d = await text('#case');
     ok(d.includes('Why risk') && d.includes('shared comment threads') && d.includes('Priya Nair'), d.slice(0, 120));
-    ok(await count('#faults .detail .fx') === 5, 'five risk factors');
-    ok(await b.evaluate('document.querySelector(\'[data-toggle="IDN-77>PAY-142"]\').getAttribute("aria-expanded") === "true"'), 'aria-expanded');
+    ok(await count('#case .fx') === 5, 'five risk factors');
+    ok(await count('#case .anat.fault .crack') === 2, 'the owners\' talk line is drawn as a crack');
+    ok((await text('#case .anat-ev')).includes('no contact in 90 days'), await text('#case .anat-ev'));
+    ok(await b.evaluate('document.querySelector(\'[data-select="IDN-77>PAY-142"]\').getAttribute("aria-pressed") === "true"'), 'aria-pressed on the selected row');
+    ok(await count('#faults .fl.sel') === 1, 'one selected row');
+  });
+  await step('keyboard: j and k move through the queue, and the case file follows', async () => {
+    const first = await b.evaluate('document.querySelector("#faults .fl.sel").dataset.key');
+    await b.key('j', 'body');
+    await b.waitFor(`document.querySelector("#faults .fl.sel")?.dataset.key !== ${q(first)}`);
+    const second = await b.evaluate('document.querySelector("#faults .fl.sel").dataset.key');
+    ok(await count(`#case [data-case="${second}"]`) === 1, 'the case file follows');
+    await b.key('k', 'body');
+    await b.waitFor(`document.querySelector("#faults .fl.sel")?.dataset.key === ${q(first)}`);
   });
   await step('the deadline says where it comes from, and started work is tagged', async () => {
-    const fx = await text('.fl[data-key="IDN-77>PAY-142"] .detail .fxs');
+    const fx = await text('#case .fxs');
     ok(fx.includes('Release Identity 3.2 on 2026-12-16 (IDN-77)'), fx.slice(0, 160));
     ok((await text('.fl[data-key="IDN-77>PAY-142"] .meta')).includes('release Identity 3.2 on 2026-12-16'), 'the meta line too');
     ok(await count('.fl[data-key="IDN-77>PAY-142"] .chip.started') === 1, 'Work started');
-    ok((await text('.fl[data-key="IDN-77>PAY-142"]')).includes('Work on PAY-142 has started while IDN-77 is still open'), 'and the explanation says so');
+    ok((await text('#case')).includes('Work on PAY-142 has started while IDN-77 is still open'), 'and the explanation says so');
   });
-  await step('Open a bridge calls the app and shows "Bridge open"', async () => {
+  await step('Open a bridge shows what will be posted, takes a "To settle" line, calls the app and shows "Bridge open"', async () => {
     await b.click('[data-bridge="IDN-77>PAY-142"]');
+    await b.waitFor('document.querySelector(\'[data-composer="IDN-77>PAY-142"]\')');
+    const lede = await text('[data-composer="IDN-77>PAY-142"] .composer-lede');
+    ok(lede.includes('one comment on IDN-77') && lede.includes('Priya Nair') && lede.includes('15-minute sync'), lede);
+    ok(!(await b.evaluate('window.__calls.some((c) => c[0] === "openBridge")')), 'nothing is posted before you confirm');
+    await setValue('[data-composer="IDN-77>PAY-142"] input[name=agenda]', 'Agree the token format before the release', 'input');
+    await b.click('[data-post="IDN-77>PAY-142"]');
     await b.waitFor('document.querySelector(\'.fl[data-key="IDN-77>PAY-142"] .chip.open\')');
-    ok(await b.evaluate('window.__calls.some((c) => c[0] === "openBridge")'), 'openBridge was invoked');
-    ok((await text('.fl[data-key="IDN-77>PAY-142"] .tl')).includes('Bridge opened'), 'the timeline shows it');
+    const call = await b.evaluate('window.__calls.find((c) => c[0] === "openBridge")?.[1]');
+    ok(call?.from === 'IDN-77' && call?.to === 'PAY-142' && call?.agenda === 'Agree the token format before the release', JSON.stringify(call));
+    ok((await text('#case .tl')).includes('Bridge opened'), 'the timeline shows it');
+    ok((await text('#case')).includes('To settle: Agree the token format'), 'and what is to be settled');
     ok(await count('.fl[data-key="IDN-80>MOB-35"] .chip.nudged') === 1, 'a stored bridge shows its state');
+  });
+  await step('tabs: Ship window reads the current sprint and puts late dependencies first', async () => {
+    await b.click('[data-tab="ship"]');
+    ok(!(await b.evaluate('document.getElementById("view-ship").hidden')) && await b.evaluate('document.getElementById("view-triage").hidden'), 'one view at a time');
+    await b.waitFor('document.querySelector("#runway .lane")');
+    ok(await b.evaluate('window.__calls.some((c) => c[0] === "projectFaults" && c[1]?.sprint === "current")'), 'asked for the current sprint');
+    ok((await text('#runway .rw-sum')).includes('Payments sprint 14'), await text('#runway .rw-sum'));
+    ok(await count('#runway .lane.late') >= 1 && await b.evaluate('document.querySelector("#runway .lane").classList.contains("late")'), 'late lanes first');
+    await b.click('[data-sprint="next"]');
+    await b.waitFor('window.__calls.some((c) => c[0] === "projectFaults" && c[1]?.sprint === "next")');
+    await b.click('[data-sprint="current"]');
+  });
+  await step('tabs: Teams shows the seams; Agents draws the agent surface from the manifest', async () => {
+    await b.click('[data-tab="teams"]');
+    ok(await count('#seams .seam') >= 1, 'team seams');
+    ok((await text('#seams')).includes('Identity ↔ Payments') || (await text('#seams')).includes('Payments ↔ Identity'), await text('#seams'));
+    await b.click('[data-tab="agents"]');
+    ok(await count('#caps .cap-node') === 12, `nodes: ${await count('#caps .cap-node')}`);
+    ok((await text('#caps .cap-strip')).replace(/\s+/g, ' ').includes('rovo:skill ×3'), await text('#caps .cap-strip'));
+    await b.click('[data-cap="action:open-bridge"]');
+    ok((await text('#caps .cap-detail')).includes('CREATE') && (await text('#caps .cap-detail')).includes('confirms'), await text('#caps .cap-detail'));
+    ok(await count('#caps .cap-node.dim') > 0 && await count('#caps .cap-node:not(.dim)') >= 4, 'it lights up what calls it');
+    ok(await count('#caps [data-try]') === 0, 'no live console inside Jira');
+    ok((await b.evaluate('document.getElementById("manifest-excerpt").textContent')).includes('faultline-broker'), 'the manifest excerpt');
+    await b.key('ArrowLeft', '#tab-agents');
+    ok(await b.evaluate('document.getElementById("tab-teams").getAttribute("aria-selected") === "true"'), 'arrow keys move between tabs');
+    await b.click('[data-tab="triage"]');
   });
   await step('layer toggles redraw the map', async () => {
     await b.click('[data-layer="talk"]');
@@ -127,9 +174,12 @@ try {
     await b.click('[data-layer="both"]');
   });
   await step('filters: high risk only, and covered dependencies', async () => {
-    await setValue('#high-only', true);
-    ok(await every('#faults .fl .risk', 'r => Number(r.textContent) >= 70'), 'only risk 70+');
-    await setValue('#high-only', false);
+    await b.click('[data-filter="high"]');
+    ok(await every('#faults .fl .ring-num', 'r => Number(r.textContent) >= 70'), 'only risk 70+');
+    ok(await count('#faults .fl') < await b.evaluate('document.getElementById("tabn-triage").textContent * 1 + 1'), 'fewer rows than open fault lines');
+    await b.click('[data-tile="soon"]');
+    ok(await b.evaluate('document.querySelector(\'[data-filter="soon"]\').getAttribute("aria-pressed") === "true"'), 'a header tile filters the queue');
+    await b.click('[data-filter="all"]');
     await setValue('#show-covered', true);
     ok(await count('#faults .fl.covered') > 0, 'covered rows appear');
     await setValue('#show-covered', false);
@@ -200,18 +250,22 @@ try {
   });
   await step('a sample bridge: comment, reply, the line heals and congruence rises', async () => {
     await b.click('[data-bridge="IDN-77>PAY-142"]');
-    await b.waitFor('document.querySelector(\'.fl[data-key="IDN-77>PAY-142"] .cmt.app\')');
-    ok((await text('.fl[data-key="IDN-77>PAY-142"] .cmt.app')).includes("haven't been in touch"), 'the real bridge comment text');
+    await b.waitFor('document.querySelector(\'#case .cmt.app\')');
+    ok((await text('#case .cmt.app')).includes("haven't been in touch"), 'the real bridge comment text');
     await b.waitFor('document.querySelector(\'.fl.healed[data-key="IDN-77>PAY-142"]\')', 4000);
-    ok(await count('.fl.healed[data-key="IDN-77>PAY-142"] .cmt') === 2, 'the reply is in the thread');
+    ok(await count('#case .cmt') === 2, 'the reply is in the thread');
+    ok(await count('#case .anat.healed .talkline') === 1, 'the crack is a solid line now');
     const after = await text('#cong');
     ok(parseInt(after, 10) > parseInt(startCong, 10), `congruence ${startCong} → ${after}`);
     ok(await b.evaluate('[...document.querySelectorAll("#pairs tr")].some((r) => r.textContent.includes("Identity ↔ Payments") && r.textContent.includes("Covered"))'), 'the pair is covered in the table');
   });
   await step('an agent-owned bridge loops in the accountable human', async () => {
+    await b.click('[data-select="PLAT-12>MOB-31"]');
+    await b.waitFor('document.querySelector(\'[data-bridge="PLAT-12>MOB-31"]\')');
+    ok((await text('#case .anat-person')).includes('Zoe Laurent') && (await text('#case .anat-person')).includes('accountable'), 'the anatomy names the accountable human');
     await b.click('[data-bridge="PLAT-12>MOB-31"]');
     await b.waitFor('document.querySelector(\'.fl[data-key="PLAT-12>MOB-31"] .chip.looped-in\')', 4000);
-    ok((await text('.fl[data-key="PLAT-12>MOB-31"] .thread')).includes('Zoe Laurent'), 'Zoe replies');
+    ok((await text('#case .thread')).includes('Zoe Laurent'), 'Zoe replies');
   });
   await step('adding a risky dependency shows the trigger verdict and a new row', async () => {
     await setValue('#pg-from', 'PLAT-12');
@@ -237,7 +291,7 @@ try {
   });
   await step('sample org at 400 px fits the screen', async () => {
     await b.resize(400);
-    await b.click('[data-toggle="IDN-77>PAY-142"]');
+    await b.click('[data-select="IDN-77>PAY-142"]');
     await noOverflow(400);
     await shot('sample-400.png');
     await b.resize(1280);
@@ -316,9 +370,12 @@ try {
   await step('messy real data: 12 spaces, unassigned work, missing dates, HTML in names', async () => {
     await b.waitFor('document.querySelector("#faults .fl")');
     ok(await count('#map g.team') <= 10, `${await count('#map g.team')} teams on the map`);
-    await b.evaluate('[...document.querySelectorAll("[data-toggle]")].map((x) => x.dataset.toggle).forEach((k) => document.querySelector(`[data-toggle="${CSS.escape(k)}"]`)?.click())');
     await setValue('#show-covered', true);
-    ok(await count('#faults .detail') > 0, 'details open');
+    await b.evaluate('[...document.querySelectorAll("[data-select]")].map((x) => x.dataset.select).forEach((k) => document.querySelector(`[data-select="${CSS.escape(k)}"]`)?.click())');
+    ok(await count('#case .case-in') === 1, 'a case file for the last one selected');
+    await b.click('[data-tab="ship"]');
+    await b.waitFor('document.querySelector("#runway .lane")');
+    await b.click('[data-tab="triage"]');
     ok(!(await b.evaluate('window.__pwned === 1 || !!document.querySelector("#main img")')), 'names are escaped');
     ok(await count('#faults .empty.err') === 0 && await callsOf('clientError') === 0, 'no error');
     await shot('messy-1280.png');
@@ -362,11 +419,11 @@ try {
       ok((await text(`[data-bridge="${key}"]`)).includes('Priya Nair'), `the button names the bridge person: ${await text(`[data-bridge="${key}"]`)}`);
       const before = await text('#cong');
       await b.click(`[data-bridge="${key}"]`);
-      await b.waitFor(`document.querySelector('.fl[data-key="${key}"] .cmt.app')`, 4000);
-      ok((await text(`.fl[data-key="${key}"] .cmt.app`)).includes("haven't been in touch"), 'the bridge comment text');
+      await b.waitFor(`document.querySelector('#case .cmt.app')`, 4000);
+      ok((await text('#case .cmt.app')).includes("haven't been in touch"), 'the bridge comment text');
       await b.waitFor(`document.querySelector('.fl.healed[data-key="${key}"]')`, 6000);
-      ok(await count(`.fl.healed[data-key="${key}"] .cmt`) === 2, 'the reply is in the thread');
-      ok((await text(`.fl[data-key="${key}"]`)).includes('Mei Chen'), 'Mei Chen is in the thread');
+      ok(await count('#case .cmt') === 2, 'the reply is in the thread');
+      ok((await text('#case')).includes('Mei Chen'), 'Mei Chen is in the thread');
       const after = await text('#cong');
       ok(parseInt(after, 10) > parseInt(before, 10), `congruence ${before} → ${after}`);
       const calls = await b.evaluate('performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((p) => p.startsWith("/api/")).join(" ")');
@@ -395,7 +452,8 @@ try {
         ok(await count('#space-pick option') === 3, 'three spaces to pick');
         ok(await b.evaluate('getComputedStyle(document.querySelector("[data-mode]").closest(".seg")).display !== "none"'), 'This space / Sample org switch on screen');
         ok(await b.evaluate('getComputedStyle(document.getElementById("refresh")).display !== "none"'), 'Refresh on screen');
-        ok((await text('#faults')).includes('priya'), 'the bridge person from the real cast');
+        ok((await text('#case')).includes('priya'), 'the bridge person from the real cast');
+        ok(await b.evaluate('getComputedStyle(document.querySelector("#main .brand")).display === "none"'), 'one brand: the instrument bar');
       });
       await step('site: the work item is real, with its fields and its comments from Jira', async () => {
         await b.waitFor(`document.getElementById("issue-title").textContent === "Move ledger writes to idempotency keys"`, 10000);
@@ -414,6 +472,8 @@ try {
         await b.waitFor('document.querySelector("#chat .used")', 10000);
         ok((await text('#chat .used')).includes('find-fault-lines'), await text('#chat .used'));
         ok((await text('#chat')).includes('Congruence'), 'an answer from the tool output');
+        ok((await text('#chat .trace')).includes('find-fault-lines') && /\d+ ms/.test(await text('#chat .trace')), `the trace: ${await text('#chat .trace')}`);
+        ok(!(await b.evaluate('document.getElementById("broker").hidden')), 'the Broker drawer opened');
         ok(await count('#chat .bubble.b b') > 0, '**bold** is rendered, safely');
       });
       await step('site: your own question, and "Ask the Broker" on a fault line', async () => {
@@ -421,7 +481,7 @@ try {
         await b.evaluate('document.getElementById("ask").requestSubmit()');
         await b.waitFor('document.querySelectorAll("#chat .used").length === 2', 10000);
         ok((await text('#chat')).includes('who-to-talk-to'), 'the consult tool');
-        await b.click('#faults [data-ask]');
+        await b.click('#case [data-ask]');
         await b.waitFor('document.querySelectorAll("#chat .used").length === 3', 10000);
         ok(await b.evaluate('document.getElementById("q").value === ""'), 'the box is cleared');
       });
@@ -449,6 +509,28 @@ try {
         await b.waitFor('document.getElementById("issue-panel").textContent.includes("Connected")', 10000);
         ok((await text('#issue-panel')).includes('Every dependency is covered'), await text('#issue-panel'));
         ok((await text('#activity')).includes('happy to sync'), "Mei's real reply");
+      });
+      await step('site: the Agents console runs a read action exactly as an agent would', () => expectErrors(b.errors.length, async () => {
+        await b.click('#close-broker');
+        await b.click('[data-tab="agents"]');
+        await b.click('[data-cap="action:who-to-talk-to"]');
+        await b.click('[data-try="who-to-talk-to"]');
+        await b.waitFor('document.getElementById("c-meta").textContent.startsWith("200")', 10000);
+        ok((await text('#c-out')).includes('"consult"'), (await text('#c-out')).slice(0, 120));
+        await setValue('#c-in-issueKey', 'NWPAY-999', 'input');
+        await b.evaluate('document.getElementById("console-form").requestSubmit()');
+        await b.waitFor('document.getElementById("c-meta").textContent.startsWith("Not found")', 10000);
+        ok((await text('#c-out')).includes("doesn't exist"), await text('#c-out'));
+        ok(await b.evaluate('location.hash === "#/agents"'), 'the view is in the URL');
+      }, [/status of 404 .*\/api\/tool/]));
+      await step('site: ⌘K jumps to a view', async () => {
+        await b.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }))');
+        await b.waitFor('document.getElementById("palette").open');
+        await setValue('#palette-q', 'ship window', 'input');
+        await b.key('Enter', '#palette-q');
+        await b.waitFor('!document.getElementById("palette").open && document.getElementById("tab-ship").getAttribute("aria-selected") === "true"');
+        await b.waitFor('document.querySelector("#runway .lane, #runway .rw-sum")', 10000);
+        await b.click('[data-tab="triage"]');
       });
       await step('site: the Sample org still works on the live site', async () => {
         await b.click('[data-mode="sample"]');

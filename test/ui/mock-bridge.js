@@ -29,8 +29,23 @@ function realView(snap) {
   return { ...v, computedAt: new Date(Date.now() - 20 * 60000).toISOString(), cached: true, bridges: [{ from: 'IDN-80', to: 'MOB-35', status: 'nudged', openedAt: '2026-12-04T10:00:00Z' }] };
 }
 
+/** A sprint view: the window fields src/window.js adds (one sprint ending 2026-12-17; anything due later lands late). */
+function sprintView(v, sprint) {
+  const ends = '2026-12-17';
+  return {
+    ...v,
+    window: { sprint, workItems: 9, ...(sprint === 'backlog' ? {} : { sprints: [{ name: 'Payments sprint 14', ends, daysLeft: 10, workItems: 9 }] }) },
+    faultLines: v.faultLines.map((f) => {
+      if (f.linkType === 'relates') return f;
+      const blockerDue = f.due ? { due: f.due, dueKind: f.dueKind ?? 'due', dueLabel: f.dueLabel, dueKey: f.from } : null;
+      return { ...f, blockerDue, ...(sprint === 'backlog' ? {} : { beforeSprintEnds: !!blockerDue && blockerDue.due <= ends }) };
+    }),
+  };
+}
+
 export const invoke = async (name, payload) => {
   calls.push([name, payload]);
+  if (name === 'projectFaults' && payload?.sprint) return sprintView(realView(demoSnapshot()), payload.sprint);
   if (name === 'projectFaults') {
     if (mode === 'empty') return { congruence: 1, requirements: 0, faultLines: [], covered: [], teamMatrix: [], notes: [], computedAt: new Date().toISOString(), bridges: [] };
     if (mode === 'slow') { await wait(3000); return realView(demoSnapshot()); }
@@ -47,7 +62,7 @@ export const invoke = async (name, payload) => {
     const mine = snap.links.filter((l) => l.from === 'PAY-142' || l.to === 'PAY-142');
     return { ...realView({ ...snap, links: mine }), scope: 'mine', stats: { seed: 1, linked: mine.length, egoIssues: 6, threads: 9, people: 4 } };
   }
-  if (name === 'openBridge') return { ok: true, bridge: { ...payload, status: 'open' } };
+  if (name === 'openBridge') return { ok: true, bridge: { ...payload, status: 'open', openedAt: new Date().toISOString() } };
   return { ok: true };
 };
 export const view = { theme: { enable: async () => {} }, getContext: async () => ({ environmentType: 'PRODUCTION' }) };
