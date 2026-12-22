@@ -75,7 +75,7 @@ viewer (15 minutes), so nobody can learn anything from Faultline that they could
   right direction, and clone links don't count), the Sprint and Team fields, and unreleased versions.
 - **Sprint, backlog and epic views** as one JQL window each, with "lands after the sprint ends" and
   "already overdue" flags.
-- **Tested end to end:** 172 tests in 25 suites, including a mock Jira REST server that the real data
+- **Tested end to end:** 195 tests in 28 files, including a mock Jira REST server that the real data
   layer, service and bridge code run against, and a headless-Chrome suite that clicks through the real
   page bundle.
 
@@ -159,14 +159,22 @@ socio-technical congruence (Cataldo, Herbsleb and Carley), not on a guess.
 2. **Brief.** It drafts what the owners need to settle, and by when, from the titles and the deadline,
    and asks: "I'll comment on MOBL-4 and MOBL-8, mention both owners, and propose a 15-minute sync to
    settle: … Go ahead?" Rovo's confirmation shows the brief before anything is posted.
-3. **Act, once.** On a yes, one comment on each work item: both owners and the bridge person mentioned,
-   the deadline and where it comes from, and **To settle: …**.
+3. **Act, once.** On a yes, one comment on each work item: both owners mentioned (and the bridge person,
+   when there is one), the deadline and where it comes from, and **To settle: …**.
 4. **Follow up.** Every hour Faultline checks the open bridges. When one owner replies to the other, the
    bridge turns **Connected**. Two days without contact brings one nudge to the bridge person, repeating
    the brief; a week without contact turns it **Stale**.
 5. **Report.** "Did it work?" gets the status, when it opened, and what was to be settled.
 
-**PENDING (21 Dec, B2):** the dates and times of steps 3–5 as seen on production.
+**Seen on production, 22 Dec (IST):**
+- **15:51:** the bridge was opened from Rovo Chat. Rovo's "Please review" card showed the brief: *Agree how
+  the User Interface Revisions in MOBL-4 affect the Password security update in MOBL-8 before the
+  Baltimore Sprint 24 ends on 22 Dec.* A comment ending **To settle: …** landed on each item.
+- **15:51:** the owner of MOBL-8 replied, mentioning the owner of MOBL-4.
+- **16:12:** the hourly check logged `{"checked":1,"connected":1}`.
+- **16:15:** "Did the bridge on MOBL-4 and MOBL-8 work?" → *"Yes, the bridge worked … now marked as
+  Connected. It was opened earlier today (at 10:21 UTC) to settle how the UI revisions affect the
+  password update before the Baltimore Sprint 24 ends."*
 
 ### What's new
 - **Grounded, every time.** Four Forge actions, each its own function: `find-fault-lines` (a space, your
@@ -186,7 +194,7 @@ socio-technical congruence (Cataldo, Herbsleb and Carley), not on a guess.
 - **It works where teams already are:**
   - Rovo Chat;
   - beside the work item you're looking at, with no key to type;
-  - Jira Automation (**PENDING, B4**);
+  - Jira Automation (**PENDING, B4:** the rule is built: manual trigger, then Use agent → Faultline Broker; it waits for the one-time Automation-to-Rovo connection);
   - three reusable Rovo skills (`check-dependencies-before-work`, `review-sprint-coordination`,
     `open-a-bridge`; **PENDING, B5:** seen in Rovo Studio);
   - the same four actions as MCP tools, so a coding agent asks who to talk to before it writes code.
@@ -202,12 +210,14 @@ socio-technical congruence (Cataldo, Herbsleb and Carley), not on a guess.
 | What | Seen | Where |
 | --- | --- | --- |
 | Broker answers on live data in Rovo Chat | 17 Dec | Rovo Chat on our demo site |
-| Response times of three questions | **PENDING (S5)** | Rovo Chat |
-| A bridge opened from Rovo, with "To settle", on MOBL-4 and MOBL-8 | **PENDING** | the two Jira work items |
-| The bridge turns Connected after an owner's reply | **PENDING** | the production log, then "did it work?" |
-| The Broker beside a work item, with no key | **PENDING** | Rovo beside MOBL-12 |
+| Seven live questions, each answered within 16 s; the Forge action itself took 1.1–3.9 s (`FAULTLINE_ACTION`, all `ok`) | 22 Dec | Rovo Chat, the production log |
+| "Which teams need to talk in MOBL?" → Team Orbit ↔ Marketing (3 dependencies, 29% covered), Team Vault ↔ Team Orbit (3, 33%) | 22 Dec | Rovo Chat |
+| A bridge opened from Rovo, with "To settle", on MOBL-4 and MOBL-8 | 22 Dec, 15:51 IST | the two Jira work items |
+| The bridge turns Connected after an owner's reply | 22 Dec, 16:12 IST | the production log, then "did it work?" |
+| The Broker beside a work item, with no key: "talk to Cassi Owens regarding MC-42", risk 100 | 22 Dec | Rovo beside MOBL-12 |
+| Production, last 24 hours: 31 invocations, 100% success, 0 errors, P50 401 ms, P95 3.4 s, each action charted separately | 22 Dec | the developer console's Monitor |
 | The same actions over MCP: three runs of 12 calls, 1–10 s each; "implement MOBL-43" asked first | 16 Dec | Claude Code |
-| 172 tests in 25 suites, including the brief end to end on a mock Jira REST server | 21 Dec | `npm test` |
+| 195 tests in 28 files, including the brief end to end on a mock Jira REST server | 22 Dec | `npm test` |
 
 **In the video:** 1:50 (the Broker on a live sprint), then the Broker chapter from 3:00: brief and
 bridge, the loop closing, the Broker in your workflow, and agents as owners.
