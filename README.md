@@ -1,6 +1,32 @@
 # Faultline
 
-Find the cross-team dependencies where the people involved aren't talking, before the deadline breaks there.
+**Catch the cross-team dependency before it slips.** Faultline finds the dependencies in Jira whose owners aren't talking, and its Rovo agent, Faultline Broker, gets them talking.
+
+A Forge app for Jira (eligible for Runs on Atlassian), built for Codegeist 2026: Apps for Software Teams, and Best Rovo Agent.
+
+- **Try it without installing:** https://faultline-demo-gamma.vercel.app runs the real space page on a live demo Jira site, plus a Sample org.
+- **Install:** see [For judges](#for-judges-paste-into-the-submission) below.
+
+## The loop
+
+| Step | What happens | Where |
+| --- | --- | --- |
+| **Find** | Every dependency whose owners haven't exchanged a comment or @mention in 90 days, scored 0–100 with the reason and a bridge person | The Faultline tab in each software space; Faultline Broker in Rovo |
+| **Tell** | When a blocked work item moves to In Progress, the Broker comments: who to talk to, why now, and the one line that opens a bridge. If there's nothing to say, it stays quiet | Jira Automation calling the Broker |
+| **Bridge** | The Broker drafts what the two owners need to settle and by when. One comment on each work item, posted only after a person confirms | Rovo's review card, then both work items |
+| **Follow up** | Every hour it checks its bridges: nudges once after two days, marks **Connected** when the owners talk, **Stale** after a week | Hourly scheduled trigger |
+| **Measure** | Congruence per space: how much of the dependency weight is covered by real conversation | The space page, and "did it work?" in Rovo |
+
+It runs as the person asking, so it only sees what they can see. It never ranks people, and its own comments never count as contact.
+
+## How it scores
+
+Ties between two people decay with a 30-day half-life over 90 days of shared comment threads and @mentions. A dependency is covered (c = 1) once the owners' tie reaches 2. Each dependency's weight w multiplies link type × deadline urgency (the earliest of the due date, the sprint's end and the release date) × priority × team boundary.
+
+- risk = min(100, 100 · w · (1 − c) / 2.5)
+- congruence = Σ w·c / Σ w
+
+## About
 
 Dependency apps draw *what blocks what*. Faultline lays a second map on top, *who actually talks to whom* (shared Jira comment threads and @mentions, with Atlassian Teams from the Teamwork Graph to tell teams apart), and flags every dependency where the two don't line up. It implements socio-technical congruence (Cataldo, Herbsleb et al.).
 
