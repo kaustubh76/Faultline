@@ -75,7 +75,7 @@ viewer (15 minutes), so nobody can learn anything from Faultline that they could
   right direction, and clone links don't count), the Sprint and Team fields, and unreleased versions.
 - **Sprint, backlog and epic views** as one JQL window each, with "lands after the sprint ends" and
   "already overdue" flags.
-- **Tested end to end:** 195 tests in 28 files, including a mock Jira REST server that the real data
+- **Tested end to end:** 198 tests in 29 files, including a mock Jira REST server that the real data
   layer, service and bridge code run against, and a headless-Chrome suite that clicks through the real
   page bundle.
 
@@ -221,12 +221,15 @@ socio-technical congruence (Cataldo, Herbsleb and Carley), not on a guess.
 | The Broker beside a work item, with no key: "talk to Cassi Owens regarding MC-42", risk 100 | 22 Dec | Rovo beside MOBL-12 |
 | The Broker inside Jira Automation: run on MOBL-12, it called who-to-talk-to and check-coordination (3.1 s each) and commented "the assignee should talk to Cassi Owens regarding MC-42 (Marketing Campaign Launch)" | 22 Dec, 16:28 IST | MOBL-12, the production log |
 | The pipeline fires by itself: MOBL-22, which has no blocker, moved to In Progress and got nothing. MOBL-43 moved to In Progress, and the Broker commented that Kaushtubh Agrawal should talk to Mitch Davis about MOBL-40 and MOBL-47 (risk 60): "MOBL-43 has already started while MOBL-40 is still open and due by the end of Baltimore Sprint 24 today". It ended with "Open a bridge on MOBL-40 and MOBL-43" and "Open a bridge on MOBL-43 and MOBL-47". Rovo's run details put it at 10 Rovo credits | 22 Dec, 16:48 and 17:41 IST | MOBL-43, MOBL-22, the rule's audit log, the production log |
+| Recorded for the video: MOBL-47 moved to In Progress, and within the minute the Broker commented that Kaushtubh Agrawal should talk to Mitch Davis, "as MOBL-43 blocks MOBL-47" (risk 60), ending with "Open a bridge on MOBL-43 and MOBL-47". Asked to open it, the Broker drafted what to settle; the first draft named the dependency the wrong way round, was corrected in the chat, and only then confirmed. Both work items got the comment with "To settle" | 22 Dec, 22:03–22:06 IST | MOBL-47, MOBL-43, Rovo Chat |
+| The live sprint question on the day of the video: 25% congruence, 6 open fault lines, MOBL-12 → MC-42 at risk 100 | 22 Dec, 22:00 IST | Rovo Chat |
 | Production, last 24 hours: 31 invocations, 100% success, 0 errors, P50 401 ms, P95 3.4 s, each action charted separately | 22 Dec | the developer console's Monitor |
 | The same actions over MCP: three runs of 12 calls, 1–10 s each; "implement MOBL-43" asked first | 16 Dec | Claude Code |
-| 195 tests in 28 files, including the brief end to end on a mock Jira REST server | 22 Dec | `npm test` |
+| 198 tests in 29 files, including the brief end to end on a mock Jira REST server | 22 Dec | `npm test` |
 
-**In the video:** 1:50 (the Broker on a live sprint), then the Broker chapter from 3:00: brief and
-bridge, the loop closing, the Broker in your workflow, and agents as owners.
+**In the video (2:12, all live on our demo site):** 0:23 the Broker on the live sprint; 0:54 work
+starts and the Broker comments (Jira Automation); 1:16 a bridge drafted, corrected and confirmed; 1:32
+"did it work?" → Connected; 1:46 the lead's view in the Faultline space page.
 
 ### Also in Faultline (not entered for another bonus)
 - **MCP for coding agents.** The Broker's four actions are also MCP tools (`rovo:mcp`). With the

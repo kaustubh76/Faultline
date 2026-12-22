@@ -20,21 +20,17 @@ agent that briefs the conversation, opens it with your consent and follows up un
 connect), and for coding agents (MCP tools for Claude Code and other clients). Everything is computed as the
 person asking, so it only uses what they can already see. It never ranks people.
 
-0:00 Two owners who have never talked
-0:15 Two maps: who needs to talk, who does
-0:35 Why this dependency is risk 93
-1:05 Open a bridge
-1:25 The loop closes: congruence 58% → 74%
-1:50 The Rovo agent on a live sprint
-2:20 Claude Code asks who to talk to first (MCP)
-2:45 Socio-technical congruence, inside Jira
-3:00 Faultline Broker: it briefs the conversation and opens it with your consent
-3:35 The loop closes: Connected, and "did it work?"
-4:05 In your workflow, and which teams need to talk
-4:30 When an AI agent owns the work
+0:00 The problem: Jira shows the link, not the silence
+0:23 Faultline Broker, a Rovo agent, on the live sprint
+0:54 Work starts, and the Broker says who to talk to (Jira Automation)
+1:16 Open a bridge: drafted by the Broker, posted only after you confirm
+1:32 It follows up until the owners connect
+1:46 The lead's view: the Faultline space page
+2:00 Faultline
 
-The first 1:50 runs on the Sample org, a fictional company that ships with Faultline and is labelled
-on screen. From 1:50, everything is live on our demo Jira site.
+Everything in the video is live on our demo Jira site, recorded on 22 Dec 2026. The narration is
+text-to-speech. A Sample org (a fictional company, labelled on screen) ships with the app so you can try
+it without data.
 
 Research: Cataldo, Wagstrom, Herbsleb & Carley, "Identification of coordination requirements" (CSCW
 2006); Cataldo, Herbsleb & Carley, "Socio-technical congruence" (ESEM 2008).
