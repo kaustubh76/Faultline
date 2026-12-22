@@ -61,6 +61,15 @@ try {
     ok(await count('#map path.dep[marker-end], #map path.dep[marker-start]') > 0, 'dependency lines have arrows');
     ok(/^Build [0-9a-f]{7}$/.test(await text('#build')), `footer build stamp: ${await text('#build')}`);
   });
+  await step('a bridge that worked shows green, first, even when its dependency is a hair under full coverage', async () => {
+    ok(await count('#faults .fl.healed[data-key="PLAT-25>MOB-40"]') === 1, 'the healed row');
+    ok(await b.evaluate('document.querySelector("#faults .fl").dataset.key === "PLAT-25>MOB-40"'), 'healed rows come first');
+    ok((await text('#nloops')).includes('1 loop closed'), await text('#nloops'));
+    await b.click('[data-select="PLAT-25>MOB-40"]');
+    await b.waitFor('document.querySelector(\'#case [data-case="PLAT-25>MOB-40"]\')');
+    ok((await text('#case')).includes('The bridge worked') && (await text('#case')).includes('To settle: Agree the rate-limit headers'), (await text('#case')).slice(0, 200));
+    await b.click('[data-select="IDN-77>PAY-142"]');
+  });
   await step('the five-week trend sits beside the score, with a readable label', async () => {
     ok(await b.evaluate('(() => { const s = document.getElementById("spark"); const r = s.getBoundingClientRect(); return getComputedStyle(s).display !== "none" && r.width > 0 && r.height > 0 && !!s.querySelector("polyline"); })()'), 'sparkline on screen (computed, not the property)');
     ok(/over the last 5 weeks/.test(await b.evaluate('document.getElementById("spark").getAttribute("aria-label")')), 'aria-label');
@@ -146,6 +155,9 @@ try {
     ok(await b.evaluate('window.__calls.some((c) => c[0] === "projectFaults" && c[1]?.sprint === "current")'), 'asked for the current sprint');
     ok((await text('#runway .rw-sum')).includes('Payments sprint 14'), await text('#runway .rw-sum'));
     ok(await count('#runway .lane.late') >= 1 && await b.evaluate('document.querySelector("#runway .lane").classList.contains("late")'), 'late lanes first');
+    ok(await count('#runway .lane.tight') >= 1, 'a blocker due on the last day is tight, not fine');
+    ok(await count('#runway .lane.healed') === 1, 'the bridge that worked has a green lane');
+    ok((await text('#runway .rw-sprint')).includes('Payments sprint 14') && (await text('#runway .rw-sum')).includes('still open on the last day'), await text('#runway .rw-sum'));
     await b.click('[data-sprint="next"]');
     await b.waitFor('window.__calls.some((c) => c[0] === "projectFaults" && c[1]?.sprint === "next")');
     await b.click('[data-sprint="current"]');
@@ -156,7 +168,16 @@ try {
     ok((await text('#seams')).includes('Identity ↔ Payments') || (await text('#seams')).includes('Payments ↔ Identity'), await text('#seams'));
     await b.click('[data-tab="agents"]');
     ok(await count('#caps .cap-node') === 12, `nodes: ${await count('#caps .cap-node')}`);
-    ok((await text('#caps .cap-strip')).replace(/\s+/g, ' ').includes('rovo:skill ×3'), await text('#caps .cap-strip'));
+    ok((await text('#agent-hero .elig')).replace(/\s+/g, ' ').includes('rovo:skill ×3'), await text('#agent-hero .elig'));
+    ok(await count('#agent-hero .elig li.ok') === 4, 'every module ticked from the manifest');
+    await b.waitFor('document.querySelectorAll("#caps .cap-wires path").length > 0');
+    ok(await count('#caps .cap-wires path.lit') >= 4, `lit wires: ${await count('#caps .cap-wires path.lit')}`);
+    ok(await count('#loop .lrow') >= 3, `bridges in the loop: ${await count('#loop .lrow')}`);
+    ok(await b.evaluate('document.querySelector("#loop .lrow").dataset.key === "PLAT-25>MOB-40"'), 'the closed loop first');
+    ok((await text('#loop')).includes('closed in 4 h'), await text('#loop .lrows'));
+    ok(await count('#skills .skill') === 3, 'three skill cards');
+    await b.click('[data-skill-try="review-sprint-coordination"]');
+    ok(await b.evaluate('window.__calls.some((c) => c[0] === "rovo.open" && /derail the current sprint/.test(c[1]?.prompt))'), 'a skill asks the Broker in Rovo');
     await b.click('[data-cap="action:open-bridge"]');
     ok((await text('#caps .cap-detail')).includes('CREATE') && (await text('#caps .cap-detail')).includes('confirms'), await text('#caps .cap-detail'));
     ok(await count('#caps .cap-node.dim') > 0 && await count('#caps .cap-node:not(.dim)') >= 4, 'it lights up what calls it');
@@ -455,6 +476,17 @@ try {
         ok((await text('#case')).includes('priya'), 'the bridge person from the real cast');
         ok(await b.evaluate('getComputedStyle(document.querySelector("#main .brand")).display === "none"'), 'one brand: the instrument bar');
       });
+      await step('site: the first screen says what this is, with live proof and three ways in', async () => {
+        await b.waitFor('document.querySelectorAll("#proof button").length >= 1');
+        ok((await text('#proof')).includes('fault line'), await text('#proof'));
+        await b.click('[data-band="agent"]');
+        await b.waitFor('document.getElementById("tab-agents").getAttribute("aria-selected") === "true" && location.hash === "#/agents"');
+        await b.evaluate('location.hash = "#/ship"');
+        await b.waitFor('document.getElementById("tab-ship").getAttribute("aria-selected") === "true"');
+        await b.click('[data-band="riskiest"]');
+        await b.waitFor('document.getElementById("tab-triage").getAttribute("aria-selected") === "true"');
+        ok(await count('#faults .fl.sel') === 1, 'the riskiest is selected');
+      });
       await step('site: the work item is real, with its fields and its comments from Jira', async () => {
         await b.waitFor(`document.getElementById("issue-title").textContent === "Move ledger writes to idempotency keys"`, 10000);
         ok((await text('#issue-crumb')).includes('Live from Jira'), 'labelled live');
@@ -522,6 +554,11 @@ try {
         await b.waitFor('document.getElementById("c-meta").textContent.startsWith("Not found")', 10000);
         ok((await text('#c-out')).includes("doesn't exist"), await text('#c-out'));
         ok(await b.evaluate('location.hash === "#/agents"'), 'the view is in the URL');
+        const before = await count('#chat .used');
+        await b.click('[data-skill-try="check-dependencies-before-work"]');
+        await b.waitFor(`document.querySelectorAll("#chat .used").length === ${before + 1}`, 10000);
+        ok((await text('#chat')).includes('who-to-talk-to'), 'a skill card asks the Broker its question');
+        await b.click('#close-broker');
       }, [/status of 404 .*\/api\/tool/]));
       await step('site: ⌘K jumps to a view', async () => {
         await b.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }))');

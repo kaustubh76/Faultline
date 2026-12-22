@@ -38,7 +38,12 @@ export function related(nodes, id) {
   return out;
 }
 
-const node = (n, lit, sel, extra = '') => `<button type="button" class="cap-node ${n.kind.replace(':', '-')}${sel ? ' sel' : ''}${lit ? '' : ' dim'}" data-cap="${esc(n.id)}" aria-pressed="${sel}">${n.kind === 'caller' ? '' : `<code>${esc(n.kind)}</code>`}<span>${esc(n.name)}</span>${extra}</button>`;
+/** Every "uses" link as { from, to }: what the wiring diagram draws between columns. */
+export function capabilityEdges(nodes) {
+  return [...nodes.values()].flatMap((n) => n.uses.filter((u) => nodes.has(u)).map((u) => ({ from: n.id, to: u })));
+}
+
+const node = (n, lit, sel, extra = '', nested = false) => `<button type="button" class="cap-node ${n.kind.replace(':', '-')}${sel ? ' sel' : ''}${lit ? ' lit' : ' dim'}${nested ? ' nested' : ''}" data-cap="${esc(n.id)}" aria-pressed="${sel}">${n.kind === 'caller' ? '' : `<code>${esc(n.kind)}</code>`}<span>${esc(n.name)}</span>${extra}</button>`;
 
 function detail(m, id, { site }) {
   const tryBtn = (key) => (site ? `<button type="button" class="btn" data-try="${esc(key)}">Run it live</button>` : '');
@@ -47,8 +52,7 @@ function detail(m, id, { site }) {
     return `<h3>${esc(a.name)} <code>rovo:agent</code></h3><p>${esc(a.description)}</p>
       <p class="small"><b>Uses:</b> ${(a.actions ?? []).map((x) => `<code>${esc(x)}</code>`).join(' ')} and the skills ${(a.skills ?? []).map((x) => `<code>${esc(x)}</code>`).join(' ')}.</p>
       ${(a.conversationStarters ?? []).length ? `<p class="small"><b>Starters in Rovo:</b></p><ul class="starters-list">${a.conversationStarters.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
-      <p class="guard">Reads run as the person asking, so the Broker only sees what they can see. It drafts a bridge's "To settle" from the work item titles and the deadline, and posts only after the person says yes.</p>
-      <div class="actions"><button type="button" class="btn" data-ask-broker>Ask the Broker</button></div>`;
+      <p class="guard">Reads run as the person asking, so the Broker only sees what they can see. It drafts a bridge's "To settle" from the work item titles and the deadline, and posts only after the person says yes.</p>`;
   }
   if (id === 'mcp') {
     return `<h3>${esc(m.mcp?.name)} MCP server <code>rovo:mcp</code></h3><p>The same actions as tools for coding agents, through Atlassian's MCP server. A coding agent calls <code>who-to-talk-to</code> before it changes code for a work item.</p>
@@ -87,16 +91,14 @@ export function renderCapabilities(m, { selected = 'agent', site = false } = {})
     const n = nodes.get(id);
     const a = id.startsWith('action:') ? (m.actions ?? []).find((x) => `action:${x.key}` === id) : null;
     const extra = a ? `<span class="verb ${String(a.verb).toUpperCase() === 'GET' ? 'r' : 'w'}">${esc(a.verb)}</span>` : '';
-    return node(n, lit.has(id), id === sel, extra);
+    return node(n, lit.has(id), id === sel, extra, id.startsWith('skill:'));
   }).join('');
-  const c = m.counts ?? {};
-  return `<div class="cap-strip" aria-label="Modules in Faultline's manifest">
-      <span><code>rovo:agent</code> ×${c.agent ?? 1}</span><span><code>rovo:skill</code> ×${c.skill ?? (m.skills ?? []).length}</span><span><code>action</code> ×${c.action ?? (m.actions ?? []).length}</span><span><code>rovo:mcp</code> ×${c.mcp ?? (m.mcp ? 1 : 0)}</span>
-    </div>
-    <div class="cap-graph" role="group" aria-label="Who calls what. Select a node to see what it connects to.">
+  const skills = (m.skills ?? []).map((s) => `skill:${s.key}`);
+  return `<div class="cap-graph" role="group" aria-label="Who calls what. Select a node to see what it connects to.">
       <div class="cap-col"><h4>Who calls it</h4>${col(CALLERS.map((x) => x.id))}</div>
-      <div class="cap-col"><h4>Faultline modules</h4>${col(['agent', ...(m.skills ?? []).map((s) => `skill:${s.key}`), ...(m.mcp ? ['mcp'] : [])])}</div>
+      <div class="cap-col"><h4>Faultline modules</h4>${col(['agent'])}${skills.length ? `<div class="cap-uses"><span class="cap-uses-l">the Broker uses</span>${col(skills)}</div>` : ''}${col(m.mcp ? ['mcp'] : [])}</div>
       <div class="cap-col"><h4>Actions, callable as tools</h4>${col((m.actions ?? []).map((a) => `action:${a.key}`))}</div>
+      <svg class="cap-wires" aria-hidden="true"></svg>
     </div>
     <div class="cap-detail" aria-live="polite">${detail(m, sel, { site })}</div>`;
 }

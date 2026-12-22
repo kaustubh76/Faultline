@@ -17,7 +17,9 @@ import { invoke, view, router, rovo, showFlag } from '@forge/bridge';
 import { renderMap, renderSpark, cellKey, cellInFocus } from '../ui/map.js';
 import { renderQueueRow, renderCase, FILTERS, briefStats } from '../ui/triage.js';
 import { renderRunway } from '../ui/runway.js';
-import { renderCapabilities } from '../ui/capabilities.js';
+import { renderCapabilities, capabilityGraph, capabilityEdges, related } from '../ui/capabilities.js';
+import { renderAgentHero, renderSkills, SKILL_PROMPTS } from '../ui/agentHero.js';
+import { renderLoop } from '../ui/loop.js';
 import { esc, pct, ago, keyOf, inFocus, summaryText, OPEN_RISK } from '../ui/format.js';
 import * as pg from '../ui/playground.js';
 import { withTimeout } from '../data/timeout.js';
@@ -241,6 +243,8 @@ function draw() {
   $('nhigh').textContent = st.high;
   $('nsoon').textContent = st.soon;
   $('nstarted').textContent = st.started;
+  const closed = healedOf(d).length;
+  $('nloops').textContent = closed ? `✓ ${closed} ${closed === 1 ? 'loop' : 'loops'} closed by a bridge` : '';
   $('tabn-triage').textContent = st.open || '';
   $('status').textContent = d.sample
     ? 'Sample data: Northwind Pay, 5 teams, 13 people, 2 agents. Not your Jira.'
@@ -255,6 +259,7 @@ function draw() {
   keepFocus(() => { drawMap(); renderFocusChip(); renderTriage(); renderTeams(); });
   renderPlayground();
   if (ui.tab === 'ship') renderShip();
+  if (ui.tab === 'agents') renderLoopPanel();
   if (d.sample) document.dispatchEvent(new CustomEvent('faultline:sample', { detail: { sample, view: d } }));
   else document.dispatchEvent(new CustomEvent('faultline:view', { detail: { view: d } })); // the public site's live sections
 }
@@ -293,15 +298,26 @@ function visibleFaults(d) {
   return d.faultLines.filter((f) => inFocus(f, ui.focus) && (ui.showCovered || f.risk >= OPEN_RISK) && test(f, ctx));
 }
 
+/**
+ * Bridges that worked (the owners talk now, or the accountable human replied): shown green, first.
+ * The dependency is usually in `covered`, but a fresh reply can leave it a hair under full coverage,
+ * so it is looked up in both lists.
+ */
+const CLOSED = new Set(['connected', 'looped-in']);
+function healedOf(d) {
+  return (d.bridges ?? []).filter((b) => CLOSED.has(b.status))
+    .map((b) => (d.covered ?? []).find((c) => c.from === b.from && c.to === b.to)
+      ?? (b.status === 'connected' ? d.faultLines.find((f) => f.from === b.from && f.to === b.to && f.risk < OPEN_RISK) : null))
+    .filter(Boolean);
+}
+
 /** Every row in the queue, in order: healed bridges, open fault lines, then (on request) covered work. */
 function queueRows(d) {
-  const healed = (d.bridges ?? []).filter((b) => b.status === 'connected')
-    .map((b) => (d.covered ?? []).find((c) => c.from === b.from && c.to === b.to)).filter(Boolean)
-    .filter((c) => inFocus(c, ui.focus) && (ui.filter === 'all' || ui.filter === 'bridged'));
+  const healed = healedOf(d).filter((c) => inFocus(c, ui.focus) && (ui.filter === 'all' || ui.filter === 'bridged'));
   const covered = ui.showCovered && ui.filter === 'all' ? (d.covered ?? []).filter((c) => inFocus(c, ui.focus) && !healed.includes(c)) : [];
   return [
     ...healed.map((f) => ({ f, kind: 'healed' })),
-    ...visibleFaults(d).map((f) => ({ f, kind: 'fault' })),
+    ...visibleFaults(d).filter((f) => !healed.includes(f)).map((f) => ({ f, kind: 'fault' })),
     ...covered.map((f) => ({ f, kind: 'covered' })),
   ];
 }
@@ -428,7 +444,7 @@ async function renderShip() {
   const where = d.sample ? 'the sample org' : ui.mode === 'mine' ? 'your work' : spaceKey ?? d.live?.space ?? 'this space';
   if (d.sample || ui.mode === 'mine') {
     // No sprint filter here: the sample's work has no sprints, and My work spans many boards.
-    el.innerHTML = `${renderRunway(d, { now: nowOf(d), scope: where })}<p class="muted small">${d.sample ? 'The sample org has no sprints, so this shows each dependency against its own deadline.' : 'My work spans boards, so this shows each dependency against its own deadline.'}</p>`;
+    el.innerHTML = `${renderRunway(d, { now: nowOf(d), scope: where, healed: healedOf(d) })}<p class="muted small">${d.sample ? 'The sample org has no sprints, so this shows each dependency against its own deadline.' : 'My work spans boards, so this shows each dependency against its own deadline.'}</p>`;
     return;
   }
   const k = `${ui.mode}:${ui.sprint}`;
@@ -437,8 +453,8 @@ async function renderShip() {
     const w = got.view.window;
     // No sprint to measure against: still show each dependency against its own deadline.
     el.innerHTML = w?.sprint && w.sprint !== 'backlog' && !(w.sprints ?? []).length
-      ? `<p class="rw-sum">No ${w.sprint === 'next' ? 'planned' : 'active'} sprint in ${esc(where)}, so here is each open fault line against its own deadline.</p>${renderRunway(d, { now: Date.now(), scope: where }).replace(/^<p class="rw-sum">[\s\S]*?<\/p>/, '')}`
-      : renderRunway(got.view, { now: Date.now(), scope: where });
+      ? `<p class="rw-sum">No ${w.sprint === 'next' ? 'planned' : 'active'} sprint in ${esc(where)}, so here is each open fault line against its own deadline.</p>${renderRunway(d, { now: Date.now(), scope: where, healed: healedOf(d) }).replace(/^<p class="rw-sum">[\s\S]*?<\/p>/, '')}`
+      : renderRunway(got.view, { now: Date.now(), scope: where, healed: healedOf(got.view) });
     return;
   }
   if (got?.error) {
@@ -455,8 +471,82 @@ async function renderShip() {
 
 // ---------- agents ----------
 
+const GRAPH = capabilityGraph(MANIFEST);
+const EDGES = capabilityEdges(GRAPH);
+
 function renderAgents() {
+  if (!$('agent-hero').innerHTML) {
+    $('agent-hero').innerHTML = renderAgentHero(MANIFEST);
+    $('skills').innerHTML = renderSkills(MANIFEST);
+  }
+  renderCaps();
+  renderLoopPanel();
+}
+
+function renderCaps() {
   $('caps').innerHTML = renderCapabilities(MANIFEST, { selected: ui.cap, site: EMBED === 'live' });
+  requestAnimationFrame(drawWires);
+}
+
+function renderLoopPanel() {
+  const where = data?.sample ? 'the sample org' : ui.mode === 'mine' ? 'your work' : spaceKey ?? data?.live?.space ?? 'this space';
+  $('loop').innerHTML = data ? renderLoop(data.bridges ?? [], { sample: !!data.sample, scope: where, now: nowOf(data) }) : '<div class="skel"></div>';
+}
+
+/** Draws the "uses" links between the columns of the agent diagram (attributes only, CSP-safe). */
+function drawWires() {
+  const g = document.querySelector('#caps .cap-graph');
+  const svg = g?.querySelector('.cap-wires');
+  if (!svg) return;
+  const box = g.getBoundingClientRect();
+  if (box.width < 40 || box.height < 40) return; // the tab is hidden
+  const sel = GRAPH.has(ui.cap) ? ui.cap : 'agent';
+  const lit = related(GRAPH, sel);
+  const rect = (id) => g.querySelector(`[data-cap="${CSS.escape(id)}"]`)?.getBoundingClientRect();
+  const r = (n) => Math.round(n * 10) / 10;
+  const paths = [];
+  for (const e of EDGES) {
+    const a = rect(e.from);
+    const b = rect(e.to);
+    if (!a || !b || a.right > b.left - 6) continue; // same column (or stacked on a phone): no wire
+    const x1 = a.right - box.left;
+    const y1 = a.top + a.height / 2 - box.top;
+    const x2 = b.left - box.left;
+    const y2 = b.top + b.height / 2 - box.top;
+    const dx = (x2 - x1) / 2;
+    // Lit: the selected node's own links, plus who reaches it (so the path in is visible too).
+    const on = e.from === sel || e.to === sel || (e.from.startsWith('caller:') && lit.has(e.to) && lit.has(e.from) && GRAPH.get(sel)?.kind !== 'action');
+    paths.push(`<path class="wire${on ? ' lit' : ''}" d="M${r(x1)} ${r(y1)} C${r(x1 + dx)} ${r(y1)} ${r(x2 - dx)} ${r(y2)} ${r(x2)} ${r(y2)}"/>`);
+  }
+  svg.setAttribute('viewBox', `0 0 ${r(box.width)} ${r(box.height)}`);
+  svg.setAttribute('width', r(box.width));
+  svg.setAttribute('height', r(box.height));
+  // Lit wires last, so they draw on top.
+  svg.innerHTML = paths.filter((p) => !p.includes(' lit')).join('') + paths.filter((p) => p.includes(' lit')).join('');
+}
+
+/** A skill's "Try it": its typical question to the Broker; open-a-bridge drafts one in Triage. */
+function trySkill(key) {
+  const space = spaceKey ?? data?.live?.space ?? 'this space';
+  const open = (data?.faultLines ?? []).filter((f) => f.risk >= OPEN_RISK && !bridgeOf(f));
+  const top = open[0] ?? data?.faultLines?.[0];
+  if (key === 'open-a-bridge') {
+    if (!data || !top) { askRovo('Open a bridge on my riskiest dependency'); return; }
+    setTab('triage');
+    select(keyOf(top));
+    bridge(keyOf(top));
+    $('view-triage').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });
+    return;
+  }
+  const item = top ? [top.to, top.from].find((k) => !data?.live || k.startsWith(`${space}-`)) ?? top.to : 'this work item';
+  if (data?.sample) {
+    // The sample org has no sprints: its review question is about the whole org.
+    askRovo(key === 'review-sprint-coordination'
+      ? 'Using the sample dataset, where are the fault lines in the sample org, riskiest first?'
+      : `Using the sample dataset, who should I talk to before I start ${item}?`);
+    return;
+  }
+  askRovo((SKILL_PROMPTS[key] ?? 'What can Faultline do here?').replace('{space}', space).replace('{key}', item));
 }
 
 // ---------- tabs ----------
@@ -622,6 +712,7 @@ async function realBridge(key, agenda = '') {
   data.bridges = [...(data.bridges ?? []).filter((b) => !(b.from === f.from && b.to === f.to)),
     { from: f.from, to: f.to, status: res.bridge?.status ?? 'open', openedAt: res.bridge?.openedAt ?? new Date().toISOString(), ...(res.bridge?.agenda ?? agenda ? { agenda: res.bridge?.agenda ?? agenda } : {}) }];
   keepFocus(renderTriage);
+  renderLoopPanel();
   announce(`Bridge opened on ${f.from} and ${f.to}.`);
   document.dispatchEvent(new CustomEvent('faultline:bridge', { detail: { from: f.from, to: f.to } }));
 }
@@ -703,7 +794,8 @@ document.addEventListener('click', (e) => {
   const d = t.dataset;
   // Navigation and the agent surface work before any data arrives.
   if (d.tab) { setTab(d.tab); return; }
-  if (d.cap !== undefined) { ui.cap = d.cap; keepFocus(renderAgents); return; }
+  if (d.cap !== undefined) { ui.cap = d.cap; keepFocus(renderCaps); return; }
+  if (d.skillTry !== undefined) { trySkill(d.skillTry); return; }
   if (d.askBroker !== undefined) { askRovo(ui.mode === 'sample' ? 'Using the sample dataset, show me the sample org\'s riskiest fault line.' : 'Which of my dependencies need a conversation?'); return; }
   if (d.agentOwned !== undefined) { askRovo('Using the sample dataset, who do I need to talk to before I start PLAT-12 in the sample org?'); return; }
   if (d.try !== undefined) { document.dispatchEvent(new CustomEvent('faultline:try', { detail: { action: d.try } })); return; }
@@ -779,6 +871,7 @@ $('add-link').addEventListener('submit', addLink);
 $('pg-agent').addEventListener('change', renderAgent);
 
 new ResizeObserver(() => data && drawMap()).observe($('mapfig'));
+new ResizeObserver(() => { if (ui.tab === 'agents') drawWires(); }).observe($('caps'));
 addEventListener('error', (e) => report(e.error ?? e.message, 'window'));
 addEventListener('unhandledrejection', (e) => report(e.reason, 'promise'));
 $('build').textContent = `Build ${BUILD}`;
@@ -794,9 +887,10 @@ if (EMBED === 'demo') {
 }
 // Outside Jira (the public site) "you" would be the site's shared account: no "My work" there.
 if (EMBED) document.querySelector('[data-mode="mine"]')?.setAttribute('hidden', '');
-// The public site can deep-link a view: #/agents, #/ship, …
-const route = /^#\/(\w+)/.exec(location.hash)?.[1];
-if (EMBED && TABS.includes(route)) setTab(route);
+// The public site can deep-link a view: #/agents, #/ship, … (on load and when the hash changes)
+const routeOf = () => /^#\/(\w+)/.exec(location.hash)?.[1];
+if (EMBED && TABS.includes(routeOf())) setTab(routeOf());
+if (EMBED) addEventListener('hashchange', () => { const r = routeOf(); if (TABS.includes(r) && r !== ui.tab) setTab(r); });
 view.theme?.enable?.().catch(() => {});
 Promise.resolve().then(() => view.getContext?.()).then((c) => { spaceKey = c?.extension?.project?.key ?? null; }).catch(() => {});
 rovo.isEnabled().then((on) => { rovoOn = !!on; if (data) keepFocus(() => renderCaseFile()); }).catch(() => {});

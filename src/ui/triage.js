@@ -35,6 +35,7 @@ export function briefStats(view, now) {
     high: open.filter((f) => f.risk >= HIGH_RISK).length,
     soon: open.filter((f) => FILTERS.soon.test(f, { now })).length,
     started: open.filter((f) => f.started).length,
+    loopsClosed: (view?.bridges ?? []).filter((b) => b.status === 'connected' || b.status === 'looped-in').length,
   };
 }
 
@@ -87,15 +88,19 @@ export function renderComposer(f, { busy = false, now = Date.now() } = {}) {
 function nextAction(f, { kind, bridge, rovo, busy, composing, now }) {
   const k = esc(keyOf(f));
   if (kind === 'covered') return `<p class="muted">${f.owners?.[0] === f.owners?.[1] ? 'One person owns both sides.' : 'The two owners are in recent contact.'} Nothing to do.</p>`;
-  if (kind === 'healed') return `<div class="actions"><span class="chip connected">${esc(BRIDGE.connected)}</span><span class="muted small">${esc(f.owners?.[0])} and ${esc(f.owners?.[1])} are talking now.</span></div>${timeline(bridge)}`;
+  if (kind === 'healed') {
+    const looped = bridge?.status === 'looped-in';
+    return `<div class="actions"><span class="chip ${looped ? 'looped-in' : 'connected'}">${esc(BRIDGE[looped ? 'looped-in' : 'connected'])}</span><span class="muted small">${looped ? 'The accountable human replied and owns the conversation.' : `${esc(f.owners?.[0])} and ${esc(f.owners?.[1])} are talking now. The bridge worked.`}</span></div>${bridge?.agenda ? `<p class="small"><b>To settle:</b> ${esc(bridge.agenda)}</p>` : ''}${timeline(bridge)}`;
+  }
   const label = f.steward ? `Loop in ${f.steward}` : f.bridge ? `Open a bridge via ${f.bridge}` : 'Open a bridge';
   const main = bridge
     ? `<span class="chip ${esc(bridge.status)}">${esc(BRIDGE[bridge.status] ?? bridge.status)}</span>`
     : composing ? '' : `<button class="btn" data-bridge="${k}"${busy ? ' disabled' : ''}>${busy ? 'Opening…' : esc(label)}</button>`;
-  const ask = rovo ? `<button class="btn subtle" data-ask="${k}">Ask the Broker</button>` : '';
+  const quiet = bridge?.status === 'stale';
+  const ask = rovo ? `<button class="btn${quiet ? '' : ' subtle'}" data-ask="${k}">${quiet ? 'Ask the Broker for the next step' : 'Ask the Broker'}</button>` : '';
   return `<div class="actions">${main}${ask}<button class="btn subtle" data-brief="${k}">Copy brief</button></div>
     ${composing && !bridge ? renderComposer(f, { busy, now }) : ''}
-    ${bridge ? `${bridge.agenda ? `<p class="small"><b>To settle:</b> ${esc(bridge.agenda)}</p>` : ''}${timeline(bridge)}` : ''}`;
+    ${bridge ? `${quiet ? '<p class="small quiet-note">The bridge went quiet after 7 days: the owners still haven\'t talked. Consider asking the two team leads, or a sharper "To settle".</p>' : ''}${bridge.agenda ? `<p class="small"><b>To settle:</b> ${esc(bridge.agenda)}</p>` : ''}${timeline(bridge)}` : ''}`;
 }
 
 /**

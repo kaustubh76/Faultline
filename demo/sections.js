@@ -15,6 +15,7 @@
 import { liveApi, currentSpace } from './live-bridge.js';
 import { esc, riskClass, STATE, BRIDGE, VERB, keyOf, ago } from '../src/ui/format.js';
 import MANIFEST from 'virtual:agent-manifest';
+import { daysUntil } from '../src/ui/when.js';
 
 const $ = (id) => document.getElementById(id);
 let view = null;      // the page's latest view (live or sample)
@@ -220,6 +221,49 @@ function toast(text) {
   document.body.append(el);
   setTimeout(() => el.remove(), 3600);
 }
+
+// ---------- the first screen: what this is, live proof, and where to start ----------
+
+const toTabs = () => document.querySelector('.tabs')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+
+function proof(v) {
+  const el = $('proof');
+  if (!el || !v) return;
+  const now = v.sample ? Date.parse(v.computedAt) : Date.now();
+  const where = v.sample ? 'the sample org' : currentSpace() ?? 'this space';
+  const open = v.faultLines.filter((f) => f.risk >= 30);
+  const within = (n) => open.filter((f) => { const d = daysUntil(f.due, now); return d != null && d <= n; }).length;
+  const day = within(1);
+  const soon = within(14);
+  const closed = (v.bridges ?? []).filter((b) => b.status === 'connected' || b.status === 'looped-in').length;
+  const waiting = (v.bridges ?? []).filter((b) => b.status === 'open' || b.status === 'nudged').length;
+  const chips = [
+    ['p-bad', open.length, `${open.length === 1 ? 'fault line' : 'fault lines'} in ${esc(where)}`, 'all'],
+    day ? ['p-warn', day, 'due within a day, still open', 'soon'] : soon ? ['p-warn', soon, 'due within 14 days', 'soon'] : null,
+    closed ? ['p-ok', closed, `${closed === 1 ? 'loop' : 'loops'} closed by a bridge`, 'agents'] : waiting ? ['p-ok', waiting, `${waiting === 1 ? 'bridge' : 'bridges'} open, checked hourly`, 'agents'] : null,
+  ].filter(Boolean);
+  el.innerHTML = chips.map(([cls, n, label, go]) => `<button type="button" class="${cls}" data-proof="${go}"><b>${n}</b>${label}</button>`).join('');
+}
+document.addEventListener('faultline:view', (e) => proof(e.detail.view));
+document.addEventListener('faultline:sample', (e) => proof(e.detail.view));
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-band],[data-proof]');
+  if (!b) return;
+  const go = b.dataset.band ?? b.dataset.proof;
+  if (go === 'agent' || go === 'agents') {
+    e.preventDefault();
+    if (location.hash !== '#/agents') location.hash = '#/agents';
+    else document.querySelector('[data-tab="agents"]')?.click();
+    toTabs();
+    return;
+  }
+  if (go === 'sample') { document.querySelector('[data-mode="sample"]')?.click(); toTabs(); return; }
+  document.querySelector('[data-tab="triage"]')?.click();
+  document.querySelector(`[data-filter="${go === 'soon' ? 'soon' : 'all'}"]`)?.click();
+  if (go === 'riskiest') document.querySelector('#faults .fl.fault [data-select]')?.click();
+  toTabs();
+});
 
 // ---------- the Broker drawer: Gemini + Faultline's tools, with a trace ----------
 

@@ -23,6 +23,7 @@
           <span class="kpi-l">Fault lines</span>
           <span class="kpi-v"><b id="nfault" class="bad">–</b></span>
           <span class="kpi-s">of <span id="ndeps">–</span> dependencies analysed</span>
+          <span class="kpi-ok" id="nloops"></span>
         </button>
         <button type="button" class="kpi" data-tile="high" aria-label="High risk: filter the queue">
           <span class="kpi-l">High risk</span>
@@ -132,6 +133,11 @@
 
   <section id="view-agents" class="view" role="tabpanel" aria-labelledby="tab-agents" hidden>
     <div class="viewhead"><div><h2>Built for agents</h2><p class="muted lede">One Rovo agent, three reusable skills and four actions that other agents call as tools, plus an MCP server for coding agents. All of it is read from Faultline's own manifest.</p></div></div>
+    <div id="agent-hero"></div>
+    <section class="loop card" aria-labelledby="loop-h"><h3 id="loop-h">The loop it runs, and what happened</h3><p class="muted small">The Broker doesn't stop when the chat ends. These are the bridges opened here, read back from Jira.</p><div id="loop"></div></section>
+    <h3 class="sub-h">Three skills any Rovo agent can reuse</h3>
+    <div id="skills" class="skills"></div>
+    <h3 class="sub-h">Who calls what</h3>
     <div id="caps"></div>
     <div id="agents-live"></div>
     <div class="agent-grid">

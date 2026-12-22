@@ -26,7 +26,11 @@ function messySnapshot() {
 function realView(snap) {
   // Real-data path: names come from Atlassian Teams; computed 20 minutes ago, cached.
   const v = summarise(snap, analyse(snap, { now: DEMO_NOW }), ['Talk map covers the first 25 of 31 owners.'], { trend: congruenceTrend(snap, { now: DEMO_NOW }), stats: { seed: 14, linked: 3, egoIssues: 20, threads: 31, people: 13 } });
-  return { ...v, computedAt: new Date(Date.now() - 20 * 60000).toISOString(), cached: true, bridges: [{ from: 'IDN-80', to: 'MOB-35', status: 'nudged', openedAt: '2026-12-04T10:00:00Z' }] };
+  return { ...v, computedAt: new Date(Date.now() - 20 * 60000).toISOString(), cached: true, bridges: [
+    { from: 'IDN-80', to: 'MOB-35', status: 'nudged', openedAt: '2026-12-04T10:00:00Z' },
+    // A bridge that worked on a low-risk dependency: a fresh reply can leave it a hair under full coverage.
+    { from: 'PLAT-25', to: 'MOB-40', status: 'connected', openedAt: '2026-12-05T09:00:00Z', connectedAt: '2026-12-05T13:00:00Z', agenda: 'Agree the rate-limit headers MOB-40 reads before Platform sprint 31 ends' },
+  ] };
 }
 
 /** A sprint view: the window fields src/window.js adds (one sprint ending 2026-12-17; anything due later lands late). */
