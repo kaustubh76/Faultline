@@ -8,6 +8,7 @@ import { build } from 'esbuild';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { define, stamp } from '../scripts/stamp.mjs';
+import { agentManifestPlugin } from '../scripts/agent-manifest.mjs';
 
 const at = (p) => fileURLToPath(new URL(`../${p}`, import.meta.url));
 const read = (p) => fs.readFileSync(at(p), 'utf8');
@@ -19,6 +20,7 @@ const { outputFiles, metafile } = await build({
   minify: true, write: false, logLevel: 'warning', define, loader: { '.md': 'text' },
   alias: { '@forge/bridge': at('demo/live-bridge.js') },
   metafile: true,
+  plugins: [agentManifestPlugin()],
 });
 const built = stamp(outputFiles[0].text);
 const js = built.code.replace(/<\/script/gi, '<\\/script');
@@ -41,7 +43,7 @@ export default api;
 export const assumeTrustedRoute = no, route = no, getAppContext = no;
 export const kvs = { get: no, set: no, delete: no, query: no };
 export const WhereConditions = { beginsWith: no };`;
-const ROUTES = ['space', 'item', 'bridge', 'chat'];
+const ROUTES = ['space', 'item', 'bridge', 'chat', 'tool'];
 fs.rmSync(`${dist}/api`, { recursive: true, force: true });
 const server = await build({
   entryPoints: ROUTES.map((r) => at(`web/api/${r}.js`)),

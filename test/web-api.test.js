@@ -224,7 +224,10 @@ test('chat: Gemini calls Faultline\'s tools on live data and answers from them',
     const out = await api.chat(ask('Where are our fault lines?'), 'ip-c');
     assert.equal(out.status, 200, JSON.stringify(out.body));
     assert.match(out.body.reply, /blocks .* at risk \d+/);
-    assert.deepEqual(out.body.used, [{ name: 'find_fault_lines', target: '' }]);
+    assert.equal(out.body.used.length, 1);
+    const [used] = out.body.used;
+    assert.deepEqual({ ...used, ms: 0 }, { name: 'find_fault_lines', target: '', args: {}, ms: 0, ok: true });
+    assert.ok(Number.isFinite(used.ms) && used.ms >= 0, 'how long the tool took');
     assert.equal(g.calls.length, 2);
     const first = g.calls[0];
     assert.equal(first.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent');
@@ -412,10 +415,208 @@ test('http: methods, cache headers and bad JSON through the real server', async 
     assert.equal(e.status, 404);
     assert.equal(e.headers.get('cache-control'), 'no-store', 'errors are never cached');
     assert.equal((await fetch(`${url}/api/space`, { method: 'POST' })).status, 405);
+    const t = await fetch(`${url}/api/tool?name=who-to-talk-to&issueKey=PAY-142&dataset=sample&epic=`);
+    assert.equal(t.status, 200);
+    assert.match(t.headers.get('vercel-cdn-cache-control'), /max-age=60/);
+    const tb = await t.json();
+    assert.deepEqual([tb.tool, tb.input], ['who-to-talk-to', { issueKey: 'PAY-142', dataset: 'sample' }]);
+    assert.equal((await fetch(`${url}/api/tool?name=open-bridge&fromKey=NWPAY-1&toKey=NWPAY-2`)).status, 400);
+    assert.equal((await fetch(`${url}/api/tool?name=find-fault-lines`, { method: 'POST' })).status, 405);
     assert.equal((await fetch(`${url}/api/bridge`, { method: 'POST', body: '{nope' })).status, 400);
     assert.equal((await fetch(`${url}/api/nothing`)).status, 404);
   } finally {
     server.close();
+    site.close();
+  }
+});
+
+test('tool: the three read actions run directly on live data; open-bridge and unknown names are refused', async () => {
+  const site = await castJira();
+  try {
+    const nComments = () => [...site.jira.state.comments.values()].reduce((n, l) => n + l.length, 0);
+    const before = nComments();
+    const api = createApi({ env: site.env });
+    const tokens = site.keyOf('Rotating refresh tokens');
+    const ledger = site.keyOf('Move ledger writes');
+
+    const find = await api.tool({ name: 'find-fault-lines', projectKey: 'NWPAY', sprint: '', epic: '', scope: '' }, 'ip-t');
+    assert.equal(find.status, 200, JSON.stringify(find.body));
+    assert.equal(find.cache, 'short');
+    assert.equal(find.body.tool, 'find-fault-lines');
+    assert.deepEqual(find.body.input, { projectKey: 'NWPAY' }, 'empty inputs are left out');
+    assert.equal(find.body.result.space, 'NWPAY');
+    assert.ok(find.body.result.faultLines.length > 0);
+    assert.ok(Number.isFinite(find.body.ms) && find.body.ms >= 0);
+    noSecrets(find.body);
+
+    const dflt = await api.tool({ name: 'find-fault-lines', space: 'NWIDN' }, 'ip-t');
+    assert.equal(dflt.status, 200);
+    assert.deepEqual(dflt.body.input, {}, 'no inputs: the space asked for (or the default) answers');
+    assert.equal(dflt.body.result.space, 'NWIDN');
+
+    const coord = await api.tool({ name: 'check-coordination', issueKey: ledger.toLowerCase() }, 'ip-t');
+    assert.equal(coord.status, 200, JSON.stringify(coord.body));
+    assert.equal(coord.body.result.workItem, ledger);
+    assert.ok(coord.body.result.dependencies.some((d) => d.otherSide === tokens));
+    noSecrets(coord.body);
+
+    const who = await api.tool({ name: 'who-to-talk-to', issueKey: ledger }, 'ip-t');
+    assert.equal(who.status, 200, JSON.stringify(who.body));
+    assert.equal(who.body.tool, 'who-to-talk-to');
+    assert.ok(Array.isArray(who.body.result.consult) && who.body.result.verdict);
+
+    const write = await api.tool({ name: 'open-bridge', fromKey: tokens, toKey: ledger }, 'ip-t');
+    assert.equal(write.status, 400);
+    assert.match(write.body.error, /only after a person confirms/);
+    assert.equal(nComments(), before, 'nothing is ever posted from the console');
+    for (const name of ['delete-everything', 'find_fault_lines', '', undefined]) {
+      const r = await api.tool({ name }, 'ip-t');
+      assert.equal(r.status, 400, `${name}: ${JSON.stringify(r.body)}`);
+      assert.match(r.body.error, /There is no tool called/);
+    }
+
+    const missing = await api.tool({ name: 'check-coordination', issueKey: 'NWPAY-999' }, 'ip-t');
+    assert.equal(missing.status, 404, JSON.stringify(missing.body));
+    assert.equal(missing.body.notFound, true);
+    assert.equal(missing.body.error, "NWPAY-999 doesn't exist, or you can't see it.");
+    assert.equal((await api.tool({ name: 'who-to-talk-to' }, 'ip-t')).status, 400, 'a work item key is needed');
+    assert.equal((await api.tool({ name: 'who-to-talk-to', issueKey: 'nonsense' }, 'ip-t')).status, 400);
+    assert.equal((await api.tool({ name: 'find-fault-lines', projectKey: 'MOBL' }, 'ip-t')).status, 404, 'not on the allowlist');
+    const badSprint = await api.tool({ name: 'find-fault-lines', projectKey: 'NWPAY', sprint: 'someday' }, 'ip-t');
+    assert.equal(badSprint.status, 400);
+    assert.match(badSprint.body.error, /^Give a sprint/);
+    const mine = await api.tool({ name: 'find-fault-lines', scope: 'mine' }, 'ip-t');
+    assert.equal(mine.status, 400);
+    assert.match(mine.body.error, /no "my work"/);
+  } finally {
+    site.close();
+  }
+});
+
+test('tool: the sample works without Jira; live tools say Jira is not connected; 20 runs a minute per visitor', async () => {
+  let t = 1_000_000;
+  const api = createApi({ env: {}, now: () => t });
+  const find = await api.tool({ name: 'find-fault-lines', dataset: 'sample', scope: 'mine' }, 'ip-a');
+  assert.equal(find.status, 200, JSON.stringify(find.body));
+  assert.equal(find.body.result.dataset, 'sample');
+  assert.deepEqual(find.body.input, { dataset: 'sample' });
+  const coord = await api.tool({ name: 'check-coordination', issueKey: 'pay-142', dataset: 'sample' }, 'ip-a');
+  assert.equal(coord.status, 200, JSON.stringify(coord.body));
+  assert.equal(coord.body.result.workItem, 'PAY-142');
+  assert.equal((await api.tool({ name: 'who-to-talk-to', issueKey: 'PAY-142', dataset: 'Sample' }, 'ip-a')).status, 200);
+  const notInSample = await api.tool({ name: 'who-to-talk-to', issueKey: 'PAY-9999', dataset: 'sample' }, 'ip-a');
+  assert.equal(notInSample.status, 404);
+  assert.equal(notInSample.body.notFound, true);
+  assert.match(notInSample.body.error, /not in the sample org/);
+  const live = await api.tool({ name: 'find-fault-lines', projectKey: 'NWPAY' }, 'ip-a');
+  assert.equal(live.status, 503);
+  assert.equal(live.body.notConnected, true);
+
+  for (let n = 0; n < 20; n++) assert.equal((await api.tool({ name: 'find-fault-lines', dataset: 'sample' }, 'ip-r')).status, 200, `run ${n + 1}`);
+  const over = await api.tool({ name: 'find-fault-lines', dataset: 'sample' }, 'ip-r');
+  assert.equal(over.status, 429);
+  assert.equal(over.body.error, "You're running tools quickly. Wait a minute, then try again.");
+  assert.equal((await api.tool({ name: 'find-fault-lines', dataset: 'sample' }, 'ip-other')).status, 200, 'other visitors are not affected');
+  t += 60_000;
+  assert.equal((await api.tool({ name: 'find-fault-lines', dataset: 'sample' }, 'ip-r')).status, 200, 'a minute later it runs again');
+});
+
+test('space: a sprint view of one space, with its window; a bad sprint is a plain 400', async () => {
+  const site = await castJira();
+  try {
+    const tokens = site.keyOf('Rotating refresh tokens');
+    const ledger = site.keyOf('Move ledger writes');
+    const day = (n) => new Date(Date.now() + n * 86400000).toISOString();
+    const sprint = { id: 7, name: 'Payments Sprint 7', state: 'active', startDate: day(-5), endDate: day(9) };
+    site.jira.state.issues.get(ledger).sprints = [sprint];
+    const api = createApi({ env: site.env });
+
+    const s = await api.space({ key: ledger.split('-')[0], sprint: 'current' });
+    assert.equal(s.status, 200, JSON.stringify(s.body));
+    assert.equal(s.cache, 'short');
+    assert.equal(s.body.live.space, ledger.split('-')[0]);
+    assert.equal(s.body.window.sprint, 'current');
+    assert.equal(s.body.window.workItems, 1);
+    assert.deepEqual(s.body.window.sprints.map((w) => w.name), ['Payments Sprint 7']);
+    const fault = s.body.faultLines.find((f) => f.from === tokens && f.to === ledger);
+    assert.ok(fault, 'the fault line in the sprint');
+    assert.ok('blockerDue' in fault);
+    assert.equal(typeof fault.beforeSprintEnds, 'boolean');
+    noSecrets(s.body);
+
+    const plain = await api.space({ key: ledger.split('-')[0] });
+    assert.equal(plain.body.window, undefined, 'no sprint: no window, as before');
+
+    const bad = await api.space({ key: 'NWPAY', sprint: 'bogus' });
+    assert.equal(bad.status, 400);
+    assert.match(bad.body.error, /^Give a sprint of "current", "next" or "backlog"/);
+
+    // No space named: the default (first listed) only, even when it's missing; no trying the others.
+    const gone = createApi({ env: { ...site.env, FAULTLINE_SPACES: 'NWGONE,NWPAY' } });
+    const first = await gone.space({ sprint: 'current' });
+    assert.equal(first.status, 404, JSON.stringify(first.body));
+    assert.equal(first.body.notFound, true);
+    assert.equal((await gone.space({})).body.live.space, 'NWPAY', 'without a sprint, the fallbacks still apply');
+  } finally {
+    site.close();
+  }
+});
+
+test('bridge: what to settle is posted on both work items and returned with the bridge', async () => {
+  const site = await castJira();
+  try {
+    const tokens = site.keyOf('Rotating refresh tokens');
+    const ledger = site.keyOf('Move ledger writes');
+    const api = createApi({ env: site.env });
+    const agenda = 'Agree the refresh-token format the ledger work relies on before the release';
+    const opened = await api.bridge({ from: tokens, to: ledger, passcode: PASS, agenda: `  ${agenda}  ` });
+    assert.equal(opened.status, 200, JSON.stringify(opened.body));
+    assert.equal(opened.body.bridge.agenda, agenda);
+    for (const key of [tokens, ledger]) {
+      const c = site.jira.state.comments.get(key).at(-1);
+      const all = JSON.stringify(c.body);
+      assert.ok(all.includes('To settle: '), `${key}: the "To settle" line`);
+      assert.ok(all.includes(agenda), `${key}: the agenda`);
+    }
+
+    // The cast's other dependency (its owners already talk), bridged with an agenda that isn't text.
+    const other = { from: site.keyOf('Upgrade Postgres'), to: site.keyOf('Ledger read replicas') };
+    const plain = await api.bridge({ ...other, passcode: PASS, agenda: { not: 'text' } });
+    assert.equal(plain.status, 200, JSON.stringify(plain.body));
+    assert.equal(plain.body.ok, true);
+    assert.equal(plain.body.bridge.agenda, undefined, 'no agenda unless it is text');
+    assert.ok(!JSON.stringify(site.jira.state.comments.get(other.to).at(-1).body).includes('To settle'));
+  } finally {
+    site.close();
+  }
+});
+
+test('chat: each tool call reports its string arguments, how long it took, and whether it worked', async () => {
+  const site = await castJira();
+  try {
+    const long = 'x'.repeat(200);
+    const g = fakeGemini((n) => {
+      if (n === 1) return { candidates: [{ content: { role: 'model', parts: [
+        { functionCall: { name: 'find_fault_lines', args: { projectKey: 'NWPAY', sprint: 'someday', limit: 3, note: long }, id: 'a' } },
+        { functionCall: { name: 'who_to_talk_to', args: { issueKey: 'PAY-142', dataset: 'sample' }, id: 'b' } },
+        { functionCall: { name: 'open_bridge', args: { fromKey: 'NWPAY-1' }, id: 'c' } },
+      ] } }] };
+      return say('Done.');
+    });
+    let t = 0;
+    const api = createApi({ env: { ...site.env, GEMINI_API_KEY: 'k' }, fetchImpl: g.fetchImpl, prompt: PROMPT, now: () => (t += 5) });
+    const out = await api.chat(ask('Check a few things'), 'ip-u');
+    assert.equal(out.status, 200, JSON.stringify(out.body));
+    const [bad, sample, none] = out.body.used;
+    assert.deepEqual(Object.keys(bad), ['name', 'target', 'args', 'ms', 'ok']);
+    assert.equal(bad.name, 'find_fault_lines');
+    assert.equal(bad.target, `NWPAY, someday, ${long}`.slice(0, 40), 'target is as before');
+    assert.deepEqual(bad.args, { projectKey: 'NWPAY', sprint: 'someday', note: 'x'.repeat(80) }, 'string values only, 80 characters each');
+    assert.equal(bad.ok, false, 'the tool answered { error }');
+    assert.ok(bad.ms > 0, 'timed with the clock the site was given');
+    assert.deepEqual([sample.name, sample.ok, sample.args], ['who_to_talk_to', true, { issueKey: 'PAY-142', dataset: 'sample' }]);
+    assert.deepEqual([none.name, none.ok], ['open_bridge', false], 'no such tool');
+  } finally {
     site.close();
   }
 });

@@ -1,18 +1,19 @@
 /**
  * The public site's server: the same Faultline code that runs inside Jira, pointed at the demo
- * Jira site through one account, behind four endpoints. Framework-free: each handler takes plain
+ * Jira site through one account, behind five endpoints. Framework-free: each handler takes plain
  * input and returns { status, body, cache }, so tests and the local dev server call it directly
  * and web/vercel.js adapts it to Vercel functions.
  *
- *   space(query)  GET  /api/space?key=NWPAY[&force=1]   the space page view (live, as the demo account)
+ *   space(query)  GET  /api/space?key=NWPAY[&force=1][&sprint=current]  the space page view (live, as the demo account)
  *   item(query)   GET  /api/item?key=NWPAY-3[&fresh=1]  one work item: fields, comments, Faultline panel
- *   bridge(body)  POST /api/bridge {from,to,passcode}   opens a real bridge (passcode-gated)
+ *   bridge(body)  POST /api/bridge {from,to,passcode[,agenda]}  opens a real bridge (passcode-gated)
  *   chat(body)    POST /api/chat {messages,space}       the Broker: Gemini + Faultline's read tools
+ *   tool(query)   GET  /api/tool?name=find-fault-lines&projectKey=NWPAY…  one read action, run directly
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { spaceView, epicView, issueView, openBridgeView, itemSnapshot, checkKey, checkProject } from '../src/service.js';
 import { viewFilter, hasFilter } from '../src/window.js';
-import { SAMPLE_UNFILTERED } from '../src/actions/index.js';
+import { SAMPLE_UNFILTERED, isMine } from '../src/actions/index.js';
 import { BUDGETS } from '../src/data/collect.js';
 import { getComments, linksOf, isFaultlineComment } from '../src/data/jira.js';
 import { faultLinesAnswer, coordinationAnswer, consultAnswer } from '../src/actions/answers.js';
@@ -28,6 +29,17 @@ import { runChat, sitePrompt, ChatError } from './gemini.js';
 const upper = (x) => String(x ?? '').trim().toUpperCase();
 const MAX_MESSAGE = 500;
 const MAX_TURNS = 8;
+
+/**
+ * The read actions the tool console runs, by their Rovo action key, with the inputs each takes.
+ * open-bridge is left out on purpose: it writes, and runs only after a person confirms.
+ */
+const CONSOLE_TOOLS = {
+  'find-fault-lines': { fn: 'find_fault_lines', inputs: ['projectKey', 'scope', 'sprint', 'epic', 'dataset'] },
+  'check-coordination': { fn: 'check_coordination', inputs: ['issueKey', 'dataset'] },
+  'who-to-talk-to': { fn: 'who_to_talk_to', inputs: ['issueKey', 'dataset'] },
+};
+const MAX_INPUT = 100;
 
 class Refusal extends Error {
   constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; }
@@ -47,6 +59,7 @@ export function createApi({ env = process.env, fetchImpl = fetch, prompt = '', n
     chatHour: limiter({ max: 40, windowMs: 3_600_000, now }),
     chatAll: limiter({ max: 400, windowMs: 3_600_000, now }),
     bridge: limiter({ max: 10, windowMs: 3_600_000, now }),
+    tool: limiter({ max: 20, windowMs: 60_000, now }),
   };
   const modelHealth = new Map(); // Gemini models that were overloaded lately are tried last
   const client = () => requestClient(config, { fetchImpl });
@@ -92,6 +105,15 @@ export function createApi({ env = process.env, fetchImpl = fetch, prompt = '', n
       const asked = query.key ? allowSpace(upper(query.key)) : null;
       const force = query.force === '1' || query.force === true;
       if (force && !limits.force.take(ip)) refuse(429, 'Refreshed a moment ago. Wait a minute, then try again.');
+      // A sprint view (current, next, backlog): anything else is refused ("Give a …") before JQL.
+      // Only the asked or default space: an empty sprint is an answer, not a reason to try another.
+      const filter = viewFilter({ sprint: query.sprint });
+      if (hasFilter(filter)) {
+        const pk = asked ?? config.defaultSpace ?? config.spaces[0];
+        const view = await spaceView({ projectKey: pk, cloudId: null, accountId: null, force: true, filter },
+          { ...deps(client()), budget: BUDGETS.page, nowMs: now() });
+        return { status: 200, body: { ...view, live: live(pk) }, cache: force ? 'none' : 'short' };
+      }
       // No space named: the preferred one, else the first in the list that has dependencies.
       const order = asked ? [asked] : [...new Set([config.defaultSpace, ...config.spaces].filter(Boolean))];
       let empty = null;
@@ -190,11 +212,16 @@ export function createApi({ env = process.env, fetchImpl = fetch, prompt = '', n
       const from = validKey(body.from);
       const to = validKey(body.to);
       if (!config.spaces.includes(projectOf(from)) && !config.spaces.includes(projectOf(to))) allowSpace(projectOf(to));
-      const res = await openBridgeView({ from, to, cloudId: null }, deps(client()));
+      // What the two owners need to settle: posted in both comments as "To settle" (cleaned in bridge.js).
+      const agenda = typeof body.agenda === 'string' ? body.agenda.slice(0, 400) : null;
+      const res = await openBridgeView({ from, to, cloudId: null, agenda }, deps(client()));
       if (!res.ok) return { status: 200, body: { ok: false, message: res.message } };
       logLine('FAULTLINE_WEB_BRIDGE', { from, to, already: !!res.already });
       const b = res.bridge;
-      return { status: 200, body: { ok: true, already: !!res.already, bridge: { from: b.from, to: b.to, status: b.status, openedAt: b.openedAt } } };
+      return {
+        status: 200,
+        body: { ok: true, already: !!res.already, bridge: { from: b.from, to: b.to, status: b.status, openedAt: b.openedAt, ...(b.agenda ? { agenda: b.agenda } : {}) } },
+      };
     } catch (e) {
       return fail('bridge', e);
     }
@@ -264,5 +291,48 @@ export function createApi({ env = process.env, fetchImpl = fetch, prompt = '', n
     }
   }
 
-  return { config, space, item, bridge, chat };
+  /**
+   * The tool console: one read action run directly, with the inputs given, so a visitor sees what
+   * the Broker sees. The sample dataset needs no Jira. open-bridge is refused: it writes.
+   */
+  async function tool(query = {}, ip = 'unknown') {
+    try {
+      const name = String(query.name ?? '').trim().toLowerCase();
+      if (name === 'open-bridge') {
+        refuse(400, 'open-bridge writes to Jira and runs only after a person confirms, so it isn\'t in the console. Use "Open a bridge" on a fault line instead.');
+      }
+      const spec = Object.hasOwn(CONSOLE_TOOLS, name) ? CONSOLE_TOOLS[name] : null;
+      if (!spec) refuse(400, `There is no tool called ${name.slice(0, 40) || '(none)'}. Use find-fault-lines, check-coordination or who-to-talk-to.`);
+      if (!limits.tool.take(ip)) refuse(429, "You're running tools quickly. Wait a minute, then try again.");
+      // Only this tool's inputs, and only the ones given: an empty field is left out.
+      const input = {};
+      for (const k of spec.inputs) {
+        const v = typeof query[k] === 'string' ? query[k].trim().slice(0, MAX_INPUT) : '';
+        if (v) input[k] = v;
+      }
+      const sample = isSample(input);
+      if (!sample && isMine(input)) refuse(400, 'There is no "my work" on the public site: every visitor reads Jira as the same demo account. Leave scope empty to read a space.');
+      delete input.scope; // anything but "mine" means a space, as in the Rovo action; the sample is all of one org
+      // No work item open here for the action to fall back on, as there is in Jira.
+      if (spec.inputs.includes('issueKey') && !input.issueKey) refuse(400, 'Give a work item key, for example NWPAY-3 (or PAY-142 in the sample).');
+      if (!sample) needJira();
+      const space = config.spaces.includes(upper(query.space)) ? upper(query.space) : (config.defaultSpace ?? config.spaces[0]);
+      const started = now();
+      let result;
+      try {
+        result = await toolsFor(space)[spec.fn](input);
+      } catch (e) {
+        // A key that isn't in the sample org is a missing work item too, not a server fault.
+        if (sample && /is not in the sample org/.test(e?.message ?? '')) refuse(404, e.message, { notFound: true });
+        throw e;
+      }
+      const ms = now() - started;
+      logLine('FAULTLINE_WEB_TOOL', { tool: name, ms, sample });
+      return { status: 200, cache: 'short', body: { tool: name, input, result, ms } };
+    } catch (e) {
+      return fail('tool', e);
+    }
+  }
+
+  return { config, space, item, bridge, chat, tool };
 }

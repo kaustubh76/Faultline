@@ -54,6 +54,9 @@ On this page you are answering on Faultline's public website, not inside Jira:
 
 const textOf = (parts) => parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('').trim();
 const brief = (args = {}) => Object.values(args).filter((v) => typeof v === 'string' && v).join(', ').slice(0, 40);
+/** A tool call's arguments as the page shows them: string values only, each at most 80 characters. */
+const shown = (args) => Object.fromEntries(Object.entries(args && typeof args === 'object' ? args : {})
+  .filter(([, v]) => typeof v === 'string').map(([k, v]) => [k, v.slice(0, 80)]));
 
 class ChatError extends Error {
   constructor(message, status = 502, retriable = false) { super(message); this.status = status; this.retriable = retriable; }
@@ -87,7 +90,9 @@ async function generate({ key, model, body, fetchImpl, ms }) {
  *                 hands over to the next (and is tried last for the next 2 minutes, via `health`)
  * @param history  [{ role: 'user'|'model', text }] with the newest user message last
  * @param tools    { find_fault_lines(args), check_coordination(args), who_to_talk_to(args) }
- * @returns {{ reply: string, used: [{name, target}], model: string }}
+ * @returns {{ reply: string, used: [{name, target, args, ms, ok}], model: string }}
+ *          used: each tool call, with its string arguments (80 characters each), how long the
+ *          tool took, and ok: false when it threw or answered { error }
  */
 export async function runChat({ key, models, system, history, tools, fetchImpl = fetch, now = () => Date.now(), deadlineMs = DEADLINE_MS, health = new Map() }) {
   const started = now();
@@ -148,12 +153,14 @@ async function answerWith({ key, model, system, history, tools, fetchImpl, now, 
     for (const { functionCall: fc } of calls.slice(0, 3)) {
       const fn = Object.hasOwn(tools, fc.name) ? tools[fc.name] : null;
       let result;
+      const t0 = now();
       try {
         result = fn ? await fn(fc.args ?? {}) : { error: `There is no tool called ${fc.name}.` };
       } catch (e) {
         result = { error: String(e?.message ?? e) };
       }
-      used.push({ name: fc.name, target: brief(fc.args) });
+      const ok = !result?.error;
+      used.push({ name: fc.name, target: brief(fc.args), args: shown(fc.args), ms: now() - t0, ok });
       responses.push({ functionResponse: { name: fc.name, ...(fc.id ? { id: fc.id } : {}), response: { result } } });
     }
     contents.push({ role: 'user', parts: responses });

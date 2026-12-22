@@ -4,7 +4,7 @@
  */
 import { logLine, scrub } from '../src/log.js';
 
-export const ROUTES = { space: 'GET', item: 'GET', bridge: 'POST', chat: 'POST' };
+export const ROUTES = { space: 'GET', item: 'GET', bridge: 'POST', chat: 'POST', tool: 'GET' };
 // Only Vercel's CDN keeps answers (Vercel-CDN-Cache-Control), so visitors can't hammer Jira.
 // Browsers always ask again (no-cache): a browser honours stale-while-revalidate too, and would
 // show a work item as it was before the bridge you just opened.
