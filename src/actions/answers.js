@@ -143,7 +143,7 @@ function whoList(consult) {
 export function agentVerdict(key, consult) {
   const urgent = consult.filter((o) => o.risk >= HIGH_RISK);
   if (urgent.length) return `Before I change code for ${key}, I should check with ${whoList(urgent)}: there's little or no recent contact on that dependency.`;
-  if (consult.some((o) => o.risk >= OPEN_RISK)) return `${key} has a dependency worth a quick check with ${whoList(consult.filter((o) => o.risk >= OPEN_RISK))}, but nothing blocking.`;
+  if (consult.some((o) => o.risk >= OPEN_RISK)) return `${key} has a dependency worth a quick check with ${whoList(consult.filter((o) => o.risk >= OPEN_RISK))}, but nothing urgent.`;
   return consult.length ? `The dependencies of ${key} are covered by recent conversation, so I can go ahead.` : `${key} has no dependencies, so I can go ahead.`;
 }
 

@@ -91,7 +91,7 @@ test('the coding-agent verdict names each person once, and accountable is only o
   const o = (workItem, owner, risk, extra = {}) => ({ workItem, owner, ownerIsAgent: false, risk, ...extra });
   assert.equal(
     agentVerdict('MOBL-43', [o('MOBL-40', 'Mitch Davis', 50), o('MOBL-47', 'Mitch Davis', 40)]),
-    'MOBL-43 has a dependency worth a quick check with Mitch Davis (MOBL-40, MOBL-47), but nothing blocking.',
+    'MOBL-43 has a dependency worth a quick check with Mitch Davis (MOBL-40, MOBL-47), but nothing urgent.',
   );
   assert.equal(
     agentVerdict('PAY-1', [o('IDN-1', 'Mei', 90), o('BOT-1', 'bot', 80, { ownerIsAgent: true, accountable: 'Zoe' }), o('BOT-2', 'bot', 75, { ownerIsAgent: true, accountable: 'Zoe' }), o('IDN-2', 'Mei', 72)]),
